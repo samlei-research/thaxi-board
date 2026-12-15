@@ -11,7 +11,7 @@ services:
       - DISPLAY=${DISPLAY}              # X11 forwarding for the dashboard GUI
       - XAUTHORITY=/root/.Xauthority
       - QT_QPA_PLATFORM=xcb
-      # Arena SDK paths (mounted from host)
+      # Arena SDK paths (mounted from project-local folder)
       - LD_LIBRARY_PATH=/opt/ArenaSDK_Linux_x64/lib64:/opt/ArenaSDK_Linux_x64/Metavision/lib:/opt/ArenaSDK_Linux_x64/GenICam/library/lib/Linux64_x64
       - GENICAM_GENTL64_PATH=/opt/ArenaSDK_Linux_x64/lib64
     volumes:
@@ -19,8 +19,8 @@ services:
       - ./config:/app/config:ro
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ${HOME}/.Xauthority:/root/.Xauthority:ro
-      # Mount Arena SDK from host (read-only is fine, arena_bridge patches config at runtime)
-      - /opt/ArenaSDK_Linux_x64:/opt/ArenaSDK_Linux_x64:rw
+      # Mount Arena SDK from project-local folder
+      - ./ArenaSDK_Linux_x64:/opt/ArenaSDK_Linux_x64:rw
     stdin_open: true
     tty: true
     command: dashboard                  # entrypoint starts arena_bridge, then runs the dashboard
