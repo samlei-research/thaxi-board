@@ -1,0 +1,22 @@
+services:
+  thaxi-board-dashboard:
+    build: .
+    image: thaxi-board:latest
+    container_name: thaxi-board-dashboard
+    network_mode: host          # GigE camera discovery (GVCP broadcast)
+    ipc: host                   # shares /tmp/cam ZeroMQ IPC sockets with host
+    privileged: true            # NIC settings, jumbo frames
+    environment:
+      - ACQ_SIM=${ACQ_SIM:-1}           # 1 = sim mode, 0 = Arena hardware
+      - SIM_CAMERAS=${SIM_CAMERAS:-3}   # number of simulated cameras
+      - DISPLAY=${DISPLAY}              # X11 forwarding for the dashboard GUI
+      - XAUTHORITY=/root/.Xauthority    # X11 auth cookie
+      - QT_QPA_PLATFORM=xcb             # force xcb (falls back to offscreen if no DISPLAY)
+    volumes:
+      - ./logs:/app/logs
+      - ./config:/app/config:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ${HOME}/.Xauthority:/root/.Xauthority:ro
+    stdin_open: true
+    tty: true
+    command: dashboard                  # entrypoint starts acq, then runs the dashboard

@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Arena SDK acquisition bridge — uses Lucid's official arena_api Python bindings."""
+import argparse, json, os, signal, struct, sys, threading, time
+import zmq
+
+_cfg = '/opt/ArenaSDK_Linux_x64/OutputDirectory/Linux/Miniconda3/envs/lucid_env/lib/python3.12/site-packages/arena_api/arena_api_config.py'
+try:
+    with open(_cfg) as f: _s = f.read()
+    if 'libarena.so' in _s and 'libarenac.so' not in _s:
+        _s = _s.replace('/opt/ArenaSDK_Linux_x64/lib64/libarena.so', '/opt/ArenaSDK_Linux_x64/lib64/libarenac.so')
+        with open(_cfg, 'w') as f: f.write(_s)
+except Exception:
+    pass
+
+from arena_api.system import system
+
+
+def frame_to_wire(meta, payload):
+    h = json.dumps(meta).encode()
+    return struct.pack("<I", len(h)) + h + payload
+
+
+def parse_toml_slots(path):
+    import tomllib
+    with open(path, "rb") as f:
+        return [s for s in tomllib.load(f).get("slots", []) if s.get("enabled", True)]
+
+
+class ArenaCam:
+    def __init__(self, slot, dev_id, w, h, fps, exp, gain, pixfmt, pub,
+                 binning_h=1, binning_v=1, use_default=False,
+                 exposure_auto=False, exposure_target=187.0,
+                 gain_auto=False, gain_target=1.0, gamma=1.0):
+        self.slot, self.dev_id = slot, dev_id
+        self.w, self.h, self.fps = w, h, fps
+        self.exp, self.gain, self.pixfmt = exp, gain, pixfmt
+        self.binning_h, self.binning_v = binning_h, binning_v
+        self.use_default = use_default
+        self.exposure_auto, self.exposure_target = exposure_auto, exposure_target
+        self.gain_auto, self.gain_target = gain_auto, gain_target
+        self.gamma = gamma
+        self.pub = pub
+        self.running = False
+        self.device = None
+        self.captured = 0
+        self.dropped = 0
+        self.seq = 0
+
+    def start(self):
+        infos = system.device_infos
+        dev_info = None
+        seen = set()
+        for d in infos:
+            key = d["serial"] + d["ip"]
+            if key in seen:
+                continue
+            seen.add(key)
+            if d["serial"] == self.dev_id or d["ip"] == self.dev_id:
+                dev_info = d
+                break
+        if not dev_info and infos:
+            dev_info = infos[0]
+        if not dev_info:
+            raise RuntimeError(f"Device {self.dev_id} not found")
+        print(f"[{self.slot}] creating device...", flush=True)
+        devs = system.create_device(dev_info)
+        print(f"[{self.slot}] device created", flush=True)
+        self.device = devs[0] if isinstance(devs, list) else devs
+        nm = self.device.nodemap
+
+        if not self.use_default:
+            nm.get_node("Width").value = self.w
+            nm.get_node("Height").value = self.h
+            nm.get_node("OffsetX").value = 0
+            nm.get_node("OffsetY").value = 0
+            nm.get_node("PixelFormat").value = self.pixfmt
+            if self.binning_h > 1:
+                try: nm.get_node("BinningHorizontal").value = self.binning_h
+                except Exception: pass
+            if self.binning_v > 1:
+                try: nm.get_node("BinningVertical").value = self.binning_v
+                except Exception: pass
+
+        nm.get_node("AcquisitionMode").value = "Continuous"
+
+        # Build node settings: exposure/gain auto or manual, gamma, fps, packet size
+        settings = [
+            ("AcquisitionFrameRateEnable", True),
+            ("AcquisitionFrameRate", self.fps),
+            ("GevSCPSPacketSize", 9014),
+        ]
+        if self.exposure_auto:
+            # Auto exposure: let the camera adjust. exposure_target (ROS-style 0-255
+            # brightness target) is NOT an ExposureTime value — don't write it here.
+            settings.append(("ExposureAuto", "Continuous"))
+        else:
+            settings.append(("ExposureAuto", "Off"))
+            settings.append(("ExposureTime", self.exp))
+        if self.gain_auto:
+            settings.append(("GainAuto", "Continuous"))
+        else:
+            settings.append(("GainAuto", "Off"))
+            settings.append(("Gain", self.gain))
+        if self.gamma != 1.0:
+            settings.append(("Gamma", self.gamma))
+        else:
+            settings.append(("Gamma", 1.0))
+
+        for name, val in settings:
+            try:
+                nm.get_node(name).value = val
+            except Exception:
+                pass
+        self.w = int(nm.get_node("Width").value)
+        self.h = int(nm.get_node("Height").value)
+        actual_pixfmt = str(nm.get_node("PixelFormat").value)
+        if actual_pixfmt != self.pixfmt:
+            print(f"[{self.slot}] WARNING: requested pixfmt={self.pixfmt} but camera reports {actual_pixfmt}", flush=True)
+            self.pixfmt = actual_pixfmt  # use actual format for downstream decoding
+        print(f"[{self.slot}] actual {self.w}x{self.h} pixfmt={self.pixfmt}", flush=True)
+        self.device.start_stream(8)
+        self.running = True
+        print(f"[{self.slot}] streaming {self.dev_id} {self.w}x{self.h}@{self.fps}fps", flush=True)
+
+    def loop(self):
+        while self.running:
+            try:
+                buf = self.device.get_buffer(timeout=1000)
+            except Exception:
+                continue
+            if buf is None:
+                continue
+            bw, bh = buf.width, buf.height
+            data = buf.data
+            payload = data.tobytes() if hasattr(data, 'tobytes') else bytes(data)
+            ts = getattr(buf, 'timestamp_ns', int(time.time() * 1e9))
+            meta = {
+                "monotonic_ns": int(ts), "wallclock_ns": int(time.time() * 1e9),
+                "serial": self.dev_id, "slot": self.slot,
+                "roi": [0, 0, bw, bh], "pixfmt": self.pixfmt,
+                "exposure_us": self.exp, "gain_db": self.gain, "seq": self.seq,
+            }
+            try:
+                self.pub.send(frame_to_wire(meta, payload), zmq.DONTWAIT)
+                self.captured += 1
+                self.seq += 1
+            except zmq.Again:
+                self.dropped += 1
+            self.device.requeue_buffer(buf)
+
+    def stop(self):
+        self.running = False
+        if self.device:
+            try: self.device.stop_stream()
+            except Exception: pass
+            system.destroy_device(self.device)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default="config/cameras.toml")
+    ap.add_argument("--endpoint-prefix", default="ipc:///tmp/cam")
+    ap.add_argument("--ctrl", default="tcp://127.0.0.1:5555")
+    args = ap.parse_args()
+
+    os.makedirs("/tmp/cam", exist_ok=True)
+    slots = parse_toml_slots(args.config)
+    ctx = zmq.Context.instance()
+    cams = []
+
+    infos = system.device_infos
+    print(f"{len(infos)} device(s):", flush=True)
+    for d in infos:
+        print(f"  serial={d["serial"]} ip={d["ip"]} model={d["model"]}", flush=True)
+
+    for slot in slots:
+        serial = slot.get("serial", "")
+        dev_id = serial if serial else (infos[0]["serial"] if system.device_infos else "")
+        pub = ctx.socket(zmq.PUB)
+        pub.bind(f"{args.endpoint_prefix}/{slot['name']}")
+        c = ArenaCam(slot["name"], dev_id,
+                     int(slot.get("width", 1440)), int(slot.get("height", 1080)),
+                     float(slot.get("fps", 10.0)), float(slot.get("exposure_us", 80000.0)),
+                     float(slot.get("gain_db", 0.0)), slot.get("pixfmt", "BGR8"), pub,
+                     binning_h=int(slot.get("binning_h", 1)),
+                     binning_v=int(slot.get("binning_v", 1)),
+                     use_default=bool(slot.get("use_default_device_settings", False)),
+                     exposure_auto=bool(slot.get("exposure_auto", False)),
+                     exposure_target=float(slot.get("exposure_target", 187.0)),
+                     gain_auto=bool(slot.get("gain_auto", False)),
+                     gain_target=float(slot.get("gain_target", 1.0)),
+                     gamma=float(slot.get("gamma", 1.0)))
+        try:
+            c.start()
+            threading.Thread(target=c.loop, daemon=True).start()
+            cams.append(c)
+        except Exception as e:
+            print(f"[{slot['name']}] FAILED: {e}", flush=True)
+
+    def ctrl_loop():
+        s = ctx.socket(zmq.REP)
+        s.bind(args.ctrl)
+        while True:
+            try:
+                m = s.recv_json()
+                op = m.get("op", "")
+                if op == "stats":
+                    s.send_json([{"slot": c.slot, "serial": c.dev_id, "fps": c.fps,
+                                  "frames_captured": c.captured, "frames_dropped": c.dropped,
+                                  "online": c.running} for c in cams])
+                elif op == "set_exposure":
+                    for c in cams:
+                        if c.slot == m.get("slot"):
+                            c.exp = m["value"]
+                            try: c.device.nodemap.get_node("ExposureTime").value = c.exp
+                            except Exception: pass
+                    s.send_json({"ok": True})
+                elif op == "set_gain":
+                    for c in cams:
+                        if c.slot == m.get("slot"):
+                            c.gain = m["value"]
+                            try: c.device.nodemap.get_node("Gain").value = c.gain
+                            except Exception: pass
+                    s.send_json({"ok": True})
+                elif op == "list":
+                    s.send_json([{"serial": d["serial"], "ip": d["ip"]} for d in infos])
+                else:
+                    s.send_json({"ok": False})
+            except Exception as e:
+                s.send_json({"ok": False, "error": str(e)})
+
+    threading.Thread(target=ctrl_loop, daemon=True).start()
+
+    def stats():
+        while True:
+            time.sleep(2)
+            for c in cams:
+                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}", flush=True)
+    threading.Thread(target=stats, daemon=True).start()
+
+    print("Running. Ctrl+C to stop.", flush=True)
+    signal.pause()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,18 @@
+services:
+  thaxi-board:
+    build: .
+    image: thaxi-board:latest
+    container_name: thaxi-board
+    network_mode: host          # needed for GigE camera discovery (GVCP broadcast)
+    ipc: host                   # shares /tmp/cam ZeroMQ IPC sockets with host
+    privileged: true            # NIC settings, jumbo frames
+    environment:
+      - ACQ_SIM=1               # set to 0 for Arena hardware mode
+      - SIM_CAMERAS=3
+      - DISPLAY=${DISPLAY}      # X11 forwarding for the dashboard
+    volumes:
+      - ./logs:/app/logs
+      - ./config:/app/config:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+    stdin_open: true
+    tty: true

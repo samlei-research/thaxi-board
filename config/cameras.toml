@@ -1,0 +1,122 @@
+# Camera slot configuration for thaxi-board acquisition pipeline.
+# Maps 6 logical slots to physical camera serials.
+# Set `serial` to the GigE Vision serial number of each camera.
+# Use `arv-tool-0.8 list` or ArenaView to read/set DeviceUserID and serial.
+
+nic = "enp4s0"
+packet_size = 9014
+ring_depth = 8
+
+[[slots]]
+name = "front_left"
+serial = "235000941"
+user_id = "FL"
+width = 1440
+height = 928
+fps = 10.0
+binning_h = 1
+binning_v = 1
+use_default_device_settings = false
+pixfmt = "BGR8"
+exposure_auto = true
+exposure_target = 187.0
+exposure_us = 80000.0
+gain_auto = true
+gain_target = 1.0
+gain_db = 20.0
+gamma = 1.0
+enabled = false
+
+[[slots]]
+name = "front_mid"
+serial = "224300586" # thaxi: 224800727
+user_id = "FM"
+width = 1440
+height = 928
+fps = 10.0
+binning_h = 1
+binning_v = 1
+use_default_device_settings = false
+pixfmt = "BGR8"
+gain_db = 20.0
+enabled = true
+
+[[slots]]
+name = "front_right"
+serial = "234800847"
+user_id = "FR"
+width = 1440
+height = 928
+fps = 10.0
+binning_h = 1
+binning_v = 1
+use_default_device_settings = false
+pixfmt = "BGR8"
+exposure_auto = true
+exposure_target = 187.0
+exposure_us = 80000.0
+gain_auto = true
+gain_target = 1.0
+gain_db = 20.0
+gamma = 1.0
+enabled = false
+
+[[slots]]
+name = "rear_left"
+serial = ""
+user_id = "RL"
+width = 1440
+height = 928
+fps = 10.0
+binning_h = 1
+binning_v = 1
+use_default_device_settings = false
+pixfmt = "BGR8"
+exposure_auto = true
+exposure_target = 187.0
+exposure_us = 80000.0
+gain_auto = true
+gain_target = 1.0
+gain_db = 0.0
+gamma = 1.0
+enabled = false
+
+[[slots]]
+name = "rear_mid"
+serial = ""
+user_id = "RM"
+width = 1440
+height = 928
+fps = 10.0
+binning_h = 1
+binning_v = 1
+use_default_device_settings = false
+pixfmt = "BGR8"
+exposure_auto = true
+exposure_target = 187.0
+exposure_us = 80000.0
+gain_auto = true
+gain_target = 1.0
+gain_db = 0.0
+gamma = 1.0
+enabled = false
+
+[[slots]]
+name = "rear_right"
+serial = ""
+user_id = "RR"
+width = 1440
+height = 928
+fps = 10.0
+binning_h = 1
+binning_v = 1
+use_default_device_settings = false
+pixfmt = "BGR8"
+exposure_auto = true
+exposure_target = 187.0
+exposure_us = 80000.0
+gain_auto = true
+gain_target = 1.0
+gain_db = 0.0
+gamma = 1.0
+enabled = false

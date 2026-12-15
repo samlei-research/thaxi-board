@@ -1,0 +1,185 @@
+"""Camera panel widget — displays one camera's live feed + status."""
+
+import time
+from typing import Optional
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+)
+
+from transport import Frame, FrameSubscriber
+
+SLOT_NAMES = [
+    "front_left", "front_mid", "front_right",
+    "rear_left", "rear_mid", "rear_right",
+]
+
+
+class CameraPanel(QFrame):
+    """A single camera display panel with status overlay."""
+
+    clicked = Signal(str)  # emits slot name when clicked
+
+    def __init__(self, slot: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.slot = slot
+        self.selected = False
+        self.online = False
+        self.fps = 0.0
+        self.latency_ms = 0.0
+        self.exposure_us = 0.0
+        self.gain_db = 0.0
+        self._frame_count = 0
+        self._fps_window_start = time.time()
+        self._last_frame_time: float = 0.0
+        self._sub: Optional[FrameSubscriber] = None
+        self.bayer_pattern: str = "RG"  # RG, BG, GB, GR — change if colors look wrong
+
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setMinimumSize(320, 240)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+
+        # Image display
+        self.image_label = QLabel()
+        self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_label.setStyleSheet("background-color: #1a1a2e; border-radius: 4px;")
+        self.image_label.setText("OFFLINE")
+        self.image_label.setStyleSheet(
+            "background-color: #1a1a2e; color: #555; border-radius: 4px; "
+            "font-size: 14px; font-weight: bold;"
+        )
+        layout.addWidget(self.image_label, stretch=1)
+
+        # Status bar
+        status_layout = QHBoxLayout()
+        self.name_label = QLabel(slot)
+        self.name_label.setStyleSheet("color: #ccc; font-weight: bold; font-size: 12px;")
+        self.status_label = QLabel("offline")
+        self.status_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.fps_label = QLabel("0 FPS")
+        self.fps_label.setStyleSheet("color: #888; font-size: 11px;")
+        status_layout.addWidget(self.name_label)
+        status_layout.addWidget(self.status_label, stretch=1)
+        status_layout.addWidget(self.fps_label)
+        layout.addLayout(status_layout)
+
+        # Exposure/gain readout
+        self.params_label = QLabel("")
+        self.params_label.setStyleSheet("color: #666; font-size: 10px;")
+        layout.addWidget(self.params_label)
+
+        self._update_style()
+
+    def start(self, endpoint_prefix: str = "ipc:///tmp/cam"):
+        """Start subscribing to this camera's frame stream."""
+        self._sub = FrameSubscriber(self.slot, endpoint_prefix)
+
+    def stop(self):
+        if self._sub:
+            self._sub.close()
+            self._sub = None
+
+    def update_frame(self):
+        """Poll for latest frame and update display. Called by timer."""
+        if not self._sub:
+            return
+        frame = self._sub.poll()
+        if frame is None:
+            # Check if we've gone stale (> 1s without frames)
+            if self.online and (time.time() - self._last_frame_time) > 1.0:
+                self.online = False
+                self._set_offline()
+            return
+
+        now = time.time()
+        if not self.online:
+            self.online = True
+            self._set_online()
+
+        self._last_frame_time = now
+        self.latency_ms = (now - frame.meta.wallclock_ns / 1e9) * 1000.0
+        self.exposure_us = frame.meta.exposure_us
+        self.gain_db = frame.meta.gain_db
+
+        # FPS calculation (rolling 1s window)
+        self._frame_count += 1
+        elapsed = now - self._fps_window_start
+        if elapsed >= 1.0:
+            self.fps = self._frame_count / elapsed
+            self._frame_count = 0
+            self._fps_window_start = now
+            self.fps_label.setText(f"{self.fps:.1f} FPS")
+
+        # Convert to QPixmap — use fast downscaled debayer to avoid lag
+        img = frame.as_image_fast(max_w=480, bayer_pattern=self.bayer_pattern)
+        self._display_image(img)
+
+        self.params_label.setText(
+            f"exp={self.exposure_us/1000:.1f}ms gain={self.gain_db:.1f}dB "
+            f"lat={self.latency_ms:.0f}ms"
+        )
+
+    def _display_image(self, img: np.ndarray):
+        """Scale image to fit panel and display."""
+        h, w = img.shape[:2]
+        # Downscale for display if large
+        max_w = self.image_label.width()
+        max_h = self.image_label.height()
+        if max_w < 10 or max_h < 10:
+            max_w, max_h = 320, 240
+        scale = min(max_w / w, max_h / h)
+        if scale < 1.0:
+            new_w, new_h = int(w * scale), int(h * scale)
+            import cv2
+            img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+
+        if img.dtype != np.uint8:
+            img = (img * 255).astype(np.uint8) if img.max() <= 1.0 else img.astype(np.uint8)
+        if len(img.shape) == 2:
+            img = np.stack([img] * 3, axis=-1)
+
+        qimg = QImage(
+            img.data, img.shape[1], img.shape[0],
+            img.strides[0], QImage.Format.Format_RGB888,
+        ).copy()
+        pix = QPixmap.fromImage(qimg)
+        self.image_label.setPixmap(pix)
+
+    def set_selected(self, selected: bool):
+        self.selected = selected
+        self._update_style()
+
+    def _set_online(self):
+        self.status_label.setText("online")
+        self.status_label.setStyleSheet("color: #4caf50; font-size: 11px;")
+        self._update_style()
+
+    def _set_offline(self):
+        self.online = False
+        self.fps = 0.0
+        self.fps_label.setText("0 FPS")
+        self.status_label.setText("offline")
+        self.status_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.image_label.setText("OFFLINE")
+        self.image_label.setStyleSheet(
+            "background-color: #1a1a2e; color: #555; border-radius: 4px; "
+            "font-size: 14px; font-weight: bold;"
+        )
+        self._update_style()
+
+    def _update_style(self):
+        border = "3px solid #2196f3" if self.selected else "1px solid #333"
+        bg = "#16213e" if self.selected else "#0f0f1a"
+        self.setStyleSheet(
+            f"CameraPanel {{ background-color: {bg}; border: {border}; border-radius: 6px; }}"
+        )
+
+    def mousePressEvent(self, event):
+        self.clicked.emit(self.slot)
+        super().mousePressEvent(event)
