@@ -24,3 +24,23 @@ services:
     stdin_open: true
     tty: true
     command: dashboard                  # entrypoint starts arena_bridge, then runs the dashboard
+
+  # PTP grandmaster (IEEE 1588) — only needed when no vehicle PTP server exists.
+  # On the real vehicle, the car's PTP server is the grandmaster — set PTP_STANDALONE=0 to disable this.
+  ptp-grandmaster:
+    build: .
+    image: thaxi-board:latest
+    container_name: thaxi-ptp-gm
+    network_mode: host
+    privileged: true
+    profiles: ["ptp-standalone"]       # only starts with: docker compose --profile ptp-standalone up
+    entrypoint: ["/bin/bash", "-c"]
+    command: >
+      ptp4l -i ${PTP_NIC:-enp4s0} -m ${PTP_TS_MODE:--S} -2
+      --domainNumber ${PTP_DOMAIN:-0}
+      --priority1 0 --priority2 0
+      --logAnnounceInterval -3 --logSyncInterval -3 --logMinDelayReqInterval -3
+    environment:
+      - PTP_NIC=${PTP_NIC:-enp4s0}
+      - PTP_DOMAIN=${PTP_DOMAIN:-0}
+      - PTP_TS_MODE=${PTP_TS_MODE:--S}   # -H = hardware (needs NIC support), -S = software (debug fallback)

@@ -20,17 +20,22 @@ def frame_to_wire(meta, payload):
     return struct.pack("<I", len(h)) + h + payload
 
 
-def parse_toml_slots(path):
+def parse_toml(path):
     import tomllib
     with open(path, "rb") as f:
-        return [s for s in tomllib.load(f).get("slots", []) if s.get("enabled", True)]
+        return tomllib.load(f)
+
+
+def parse_toml_slots(path):
+    return [s for s in parse_toml(path).get("slots", []) if s.get("enabled", True)]
 
 
 class ArenaCam:
     def __init__(self, slot, dev_id, w, h, fps, exp, gain, pixfmt, pub,
                  binning_h=1, binning_v=1, use_default=False,
                  exposure_auto=False, exposure_target=187.0,
-                 gain_auto=False, gain_target=1.0, gamma=1.0):
+                 gain_auto=False, gain_target=1.0, gamma=1.0,
+                 ptp_enabled=False, ptp_timeout=10.0):
         self.slot, self.dev_id = slot, dev_id
         self.w, self.h, self.fps = w, h, fps
         self.exp, self.gain, self.pixfmt = exp, gain, pixfmt
@@ -39,6 +44,11 @@ class ArenaCam:
         self.exposure_auto, self.exposure_target = exposure_auto, exposure_target
         self.gain_auto, self.gain_target = gain_auto, gain_target
         self.gamma = gamma
+        self.ptp_enabled = ptp_enabled
+        self.ptp_timeout = ptp_timeout
+        self.ptp_status = "disabled"   # disabled | waiting | locked | timeout | error
+        self.ptp_grandmaster = ""
+        self.ptp_raw_status = ""       # raw GevIEEE1588Status from camera
         self.pub = pub
         self.running = False
         self.device = None
@@ -111,6 +121,71 @@ class ArenaCam:
                 nm.get_node(name).value = val
             except Exception:
                 pass
+
+        # ── PTP (IEEE 1588) — camera as slave to vehicle grandmaster ──
+        if self.ptp_enabled:
+            import time as _time
+
+            def _read_node(name):
+                try:
+                    return str(nm.get_node(name).value)
+                except Exception:
+                    return ""
+
+            def _write_node(name, val):
+                try:
+                    nm.get_node(name).value = val
+                    return True
+                except Exception:
+                    return False
+
+            try:
+                # Toggle PTP off→on so the camera re-listens for announce messages
+                _write_node("GevIEEE1588", False)
+                _time.sleep(0.5)
+                _write_node("GevIEEE1588", True)
+                domain = _read_node("GevIEEE1588Domain")
+                print(f"[{self.slot}] PTP enabled (domain={domain or '?'}, waiting for lock...)", flush=True)
+
+                deadline = _time.time() + self.ptp_timeout
+                last_status = ""
+                while _time.time() < deadline:
+                    status = _read_node("GevIEEE1588Status")
+                    gm = _read_node("GevIEEE1588GrandmasterIdentity") or \
+                         _read_node("GevIEEE1588BestMasterClockIdentity")
+                    last_status = status
+                    has_gm = gm and gm.strip("0.:-") != ""
+                    if status.lower() in ("locked", "synchronized") and has_gm:
+                        self.ptp_status = "locked"
+                        self.ptp_grandmaster = gm
+                        self.ptp_raw_status = status
+                        print(f"[{self.slot}] PTP locked: status={status} grandmaster={gm}", flush=True)
+                        break
+                    _time.sleep(0.5)
+                else:
+                    # Re-trigger once more in case GM started after camera
+                    _write_node("GevIEEE1588", False)
+                    _time.sleep(0.5)
+                    _write_node("GevIEEE1588", True)
+                    _time.sleep(2)
+                    status = _read_node("GevIEEE1588Status")
+                    gm = _read_node("GevIEEE1588GrandmasterIdentity") or \
+                         _read_node("GevIEEE1588BestMasterClockIdentity")
+                    has_gm = gm and gm.strip("0.:-") != ""
+                    if status.lower() in ("locked", "synchronized") and has_gm:
+                        self.ptp_status = "locked"
+                        self.ptp_grandmaster = gm
+                        self.ptp_raw_status = status
+                        print(f"[{self.slot}] PTP locked (after re-trigger): status={status} gm={gm}", flush=True)
+                    else:
+                        self.ptp_status = "timeout"
+                        self.ptp_raw_status = status
+                        print(f"[{self.slot}] WARNING: PTP not locked within {self.ptp_timeout}s "
+                              f"(camera status='{status}', gm='{gm}') — check PTP server on NIC", flush=True)
+            except Exception as e:
+                self.ptp_status = "error"
+                print(f"[{self.slot}] PTP enable failed: {e}", flush=True)
+
         self.w = int(nm.get_node("Width").value)
         self.h = int(nm.get_node("Height").value)
         actual_pixfmt = str(nm.get_node("PixelFormat").value)
@@ -164,7 +239,10 @@ def main():
     args = ap.parse_args()
 
     os.makedirs("/tmp/cam", exist_ok=True)
-    slots = parse_toml_slots(args.config)
+    cfg = parse_toml(args.config)
+    slots = [s for s in cfg.get("slots", []) if s.get("enabled", True)]
+    ptp_enabled = bool(cfg.get("ptp_enabled", False))
+    ptp_timeout = float(cfg.get("ptp_wait_timeout_s", 10))
     ctx = zmq.Context.instance()
     cams = []
 
@@ -189,7 +267,9 @@ def main():
                      exposure_target=float(slot.get("exposure_target", 187.0)),
                      gain_auto=bool(slot.get("gain_auto", False)),
                      gain_target=float(slot.get("gain_target", 1.0)),
-                     gamma=float(slot.get("gamma", 1.0)))
+                     gamma=float(slot.get("gamma", 1.0)),
+                     ptp_enabled=ptp_enabled,
+                     ptp_timeout=ptp_timeout)
         try:
             c.start()
             threading.Thread(target=c.loop, daemon=True).start()
@@ -198,36 +278,50 @@ def main():
             print(f"[{slot['name']}] FAILED: {e}", flush=True)
 
     def ctrl_loop():
-        s = ctx.socket(zmq.REP)
-        s.bind(args.ctrl)
         while True:
+            s = ctx.socket(zmq.REP)
+            s.setsockopt(zmq.LINGER, 0)
+            s.bind(args.ctrl)
             try:
-                m = s.recv_json()
-                op = m.get("op", "")
-                if op == "stats":
-                    s.send_json([{"slot": c.slot, "serial": c.dev_id, "fps": c.fps,
-                                  "frames_captured": c.captured, "frames_dropped": c.dropped,
-                                  "online": c.running} for c in cams])
-                elif op == "set_exposure":
-                    for c in cams:
-                        if c.slot == m.get("slot"):
-                            c.exp = m["value"]
-                            try: c.device.nodemap.get_node("ExposureTime").value = c.exp
-                            except Exception: pass
-                    s.send_json({"ok": True})
-                elif op == "set_gain":
-                    for c in cams:
-                        if c.slot == m.get("slot"):
-                            c.gain = m["value"]
-                            try: c.device.nodemap.get_node("Gain").value = c.gain
-                            except Exception: pass
-                    s.send_json({"ok": True})
-                elif op == "list":
-                    s.send_json([{"serial": d["serial"], "ip": d["ip"]} for d in infos])
-                else:
-                    s.send_json({"ok": False})
-            except Exception as e:
-                s.send_json({"ok": False, "error": str(e)})
+                while True:
+                    try:
+                        m = s.recv_json()
+                    except Exception:
+                        break  # bad message — recreate socket
+                    op = m.get("op", "")
+                    try:
+                        if op == "stats":
+                            s.send_json([{"slot": c.slot, "serial": c.dev_id, "fps": c.fps,
+                                          "frames_captured": c.captured, "frames_dropped": c.dropped,
+                                          "online": c.running,
+                                          "ptp_status": c.ptp_status,
+                                          "ptp_grandmaster": c.ptp_grandmaster,
+                                          "ptp_raw_status": c.ptp_raw_status} for c in cams])
+                        elif op == "set_exposure":
+                            for c in cams:
+                                if c.slot == m.get("slot"):
+                                    c.exp = m["value"]
+                                    try: c.device.nodemap.get_node("ExposureTime").value = c.exp
+                                    except Exception: pass
+                            s.send_json({"ok": True})
+                        elif op == "set_gain":
+                            for c in cams:
+                                if c.slot == m.get("slot"):
+                                    c.gain = m["value"]
+                                    try: c.device.nodemap.get_node("Gain").value = c.gain
+                                    except Exception: pass
+                            s.send_json({"ok": True})
+                        elif op == "list":
+                            s.send_json([{"serial": d["serial"], "ip": d["ip"]} for d in infos])
+                        else:
+                            s.send_json({"ok": False})
+                    except Exception as e:
+                        try:
+                            s.send_json({"ok": False, "error": str(e)})
+                        except Exception:
+                            break  # recreate socket
+            finally:
+                s.close(0)
 
     threading.Thread(target=ctrl_loop, daemon=True).start()
 
@@ -235,7 +329,8 @@ def main():
         while True:
             time.sleep(2)
             for c in cams:
-                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}", flush=True)
+                ptp = f" ptp={c.ptp_status}" if c.ptp_enabled else ""
+                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}{ptp}", flush=True)
     threading.Thread(target=stats, daemon=True).start()
 
     print("Running. Ctrl+C to stop.", flush=True)

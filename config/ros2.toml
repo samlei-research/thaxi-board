@@ -1,0 +1,14 @@
+# ROS2 topic configuration for sensor logging.
+# Topics are subscribed via rclpy and logged alongside camera data.
+
+[topics.pointcloud]
+enabled = true
+topic = "/lidar/points"          # sensor_msgs/PointCloud2
+frame_id = "lidar"                # expected frame_id in the point cloud header
+max_points_per_msg = 500000       # safety cap
+
+[topics.odometry]
+enabled = true
+topic = "/odom"                   # nav_msgs/Odometry
+frame_id = "odom"
+child_frame_id = "base_link"

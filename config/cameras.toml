@@ -6,6 +6,9 @@
 nic = "enp4s0"
 packet_size = 9014
 ring_depth = 8
+ptp_enabled = true          # IEEE 1588 PTP — camera acts as slave to the vehicle's PTP grandmaster
+ptp_domain = 0              # PTP domain (0-255), must match the vehicle PTP server
+ptp_wait_timeout_s = 10    # seconds to wait for PTP lock before streaming
 
 [[slots]]
 name = "front_left"

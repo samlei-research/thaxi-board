@@ -143,18 +143,38 @@ class FrameSubscriber:
 
 
 class ControlClient:
-    """ZeroMQ REQ client for the acq control API."""
+    """ZeroMQ REQ client for the acq control API.
+
+    REQ sockets enter a broken state if recv times out (EFSM error).
+    We recreate the socket on any error so the client always recovers.
+    """
 
     def __init__(self, endpoint: str = "tcp://127.0.0.1:5555"):
         self.ctx = zmq.Context.instance()
-        self.sock = self.ctx.socket(zmq.REQ)
-        self.sock.connect(endpoint)
-        self.sock.setsockopt(zmq.RCVTIMEO, 2000)
-        self.sock.setsockopt(zmq.SNDTIMEO, 2000)
+        self.endpoint = endpoint
+        self.sock = self._new_socket()
+
+    def _new_socket(self):
+        sock = self.ctx.socket(zmq.REQ)
+        sock.connect(self.endpoint)
+        sock.setsockopt(zmq.RCVTIMEO, 2000)
+        sock.setsockopt(zmq.SNDTIMEO, 2000)
+        sock.setsockopt(zmq.LINGER, 0)
+        return sock
 
     def _call(self, payload: dict) -> dict:
-        self.sock.send_json(payload)
-        return self.sock.recv_json()
+        try:
+            self.sock.send_json(payload)
+            return self.sock.recv_json()
+        except zmq.ZMQError:
+            # Socket is in a bad state — recreate and retry once
+            try:
+                self.sock.close(0)
+            except Exception:
+                pass
+            self.sock = self._new_socket()
+            self.sock.send_json(payload)
+            return self.sock.recv_json()
 
     def stats(self) -> list:
         return self._call({"op": "stats"})

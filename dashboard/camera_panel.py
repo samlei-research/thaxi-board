@@ -37,6 +37,7 @@ class CameraPanel(QFrame):
         self._last_frame_time: float = 0.0
         self._sub: Optional[FrameSubscriber] = None
         self.bayer_pattern: str = "RG"  # RG, BG, GB, GR — change if colors look wrong
+        self.ptp_status: str = ""  # updated from control API stats
 
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setMinimumSize(320, 240)
@@ -64,7 +65,10 @@ class CameraPanel(QFrame):
         self.status_label.setStyleSheet("color: #666; font-size: 11px;")
         self.fps_label = QLabel("0 FPS")
         self.fps_label.setStyleSheet("color: #888; font-size: 11px;")
+        self.ptp_label = QLabel("")
+        self.ptp_label.setStyleSheet("color: #666; font-size: 10px; font-weight: bold;")
         status_layout.addWidget(self.name_label)
+        status_layout.addWidget(self.ptp_label)
         status_layout.addWidget(self.status_label, stretch=1)
         status_layout.addWidget(self.fps_label)
         layout.addLayout(status_layout)
@@ -120,9 +124,10 @@ class CameraPanel(QFrame):
         img = frame.as_image_fast(max_w=480, bayer_pattern=self.bayer_pattern)
         self._display_image(img)
 
+        ptp_txt = f" PTP:{self.ptp_status}" if self.ptp_status else ""
         self.params_label.setText(
             f"exp={self.exposure_us/1000:.1f}ms gain={self.gain_db:.1f}dB "
-            f"lat={self.latency_ms:.0f}ms"
+            f"lat={self.latency_ms:.0f}ms{ptp_txt}"
         )
 
     def _display_image(self, img: np.ndarray):
@@ -150,6 +155,24 @@ class CameraPanel(QFrame):
         ).copy()
         pix = QPixmap.fromImage(qimg)
         self.image_label.setPixmap(pix)
+
+    def set_ptp_status(self, status: str):
+        """Update the PTP sync indicator. Called from dashboard stats timer."""
+        self.ptp_status = status
+        if status == "locked":
+            self.ptp_label.setText("PTP ✓")
+            self.ptp_label.setStyleSheet("color: #4caf50; font-size: 10px; font-weight: bold;")
+        elif status == "timeout":
+            self.ptp_label.setText("PTP ✗")
+            self.ptp_label.setStyleSheet("color: #f44336; font-size: 10px; font-weight: bold;")
+        elif status == "waiting":
+            self.ptp_label.setText("PTP …")
+            self.ptp_label.setStyleSheet("color: #ff9800; font-size: 10px; font-weight: bold;")
+        elif status == "disabled":
+            self.ptp_label.setText("")
+        else:
+            self.ptp_label.setText(f"PTP:{status}" if status else "")
+            self.ptp_label.setStyleSheet("color: #666; font-size: 10px; font-weight: bold;")
 
     def set_selected(self, selected: bool):
         self.selected = selected

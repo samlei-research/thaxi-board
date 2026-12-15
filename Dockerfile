@@ -38,9 +38,10 @@ RUN pip3 install --no-cache-dir \
     && pip3 install --no-cache-dir \
     torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
-# ── Arena SDK runtime deps (separate layer to preserve pip cache) ──
+# ── Arena SDK runtime deps + linuxptp (separate layer to preserve pip cache) ──
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libibverbs1 librdmacm1 \
+    linuxptp \
     && rm -rf /var/lib/apt/lists/*
 
 # ── Build Rust acq ──

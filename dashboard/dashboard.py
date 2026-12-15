@@ -157,10 +157,22 @@ class DashboardWindow(QMainWindow):
             online = sum(1 for s in stats if s.get("online"))
             total_fps = sum(s.get("fps", 0) for s in stats)
             dropped = sum(s.get("frames_dropped", 0) for s in stats)
+            ptp_locked = sum(1 for s in stats if s.get("ptp_status") == "locked")
+            ptp_total = sum(1 for s in stats if s.get("ptp_status") and s.get("ptp_status") != "disabled")
+            if ptp_total:
+                ptp_color = "#4caf50" if ptp_locked == ptp_total else "#f44336"
+                ptp_txt = f" | PTP: {ptp_locked}/{ptp_total} locked"
+            else:
+                ptp_txt = ""
             rec = " ● REC" if self.logger_proc and self.logger_proc.poll() is None else ""
             self.status_label.setText(
                 f"Acq: {online} cameras online | total {total_fps:.1f} FPS | "
-                f"dropped: {dropped} | selected: {self.selected_slot or 'none'}{rec}")
+                f"dropped: {dropped}{ptp_txt} | selected: {self.selected_slot or 'none'}{rec}")
+            # Push per-camera PTP status to panels
+            for s in stats:
+                panel = self.panels.get(s.get("slot"))
+                if panel:
+                    panel.set_ptp_status(s.get("ptp_status", ""))
         except Exception as e:
             self.status_label.setText(f"Control API error: {e}")
 
