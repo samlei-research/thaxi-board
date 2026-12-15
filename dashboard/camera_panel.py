@@ -121,7 +121,7 @@ class CameraPanel(QFrame):
             self.fps_label.setText(f"{self.fps:.1f} FPS")
 
         # Convert to QPixmap — use fast downscaled debayer to avoid lag
-        img = frame.as_image_fast(max_w=1224, bayer_pattern=self.bayer_pattern)
+        img = frame.as_image_fast(max_w=0, bayer_pattern=self.bayer_pattern)  # max_w=0 = full res for BGR8
         self._display_image(img)
 
         ptp_txt = f" PTP:{self.ptp_status}" if self.ptp_status else ""

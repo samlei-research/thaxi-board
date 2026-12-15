@@ -98,6 +98,9 @@ class ArenaCam:
             ("AcquisitionFrameRateEnable", True),
             ("AcquisitionFrameRate", self.fps),
             ("GevSCPSPacketSize", 9014),
+            # Cap exposure so it never exceeds the frame period (1/fps) —
+            # otherwise auto-exposure forces the camera to drop FPS
+            ("ExposureTimeLimit", 1_000_000.0 / self.fps if self.fps > 0 else 100_000.0),
         ]
         if self.exposure_auto:
             # Auto exposure: let the camera adjust. exposure_target (ROS-style 0-255

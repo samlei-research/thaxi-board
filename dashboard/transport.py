@@ -54,10 +54,21 @@ class Frame:
         else:
             raise ValueError(f"Unknown pixfmt: {self.meta.pixfmt}")
 
-    def as_image_fast(self, max_w: int = 1224, bayer_pattern: str = "RG") -> np.ndarray:
-        """Debayer full-res (cv2 is fast), then downscale RGB to max_w. Avoids CFA misalignment."""
+    def as_image_fast(self, max_w: int = 0, bayer_pattern: str = "RG") -> np.ndarray:
+        """Convert raw payload to RGB numpy image.
+
+        BGR8/RGB8: full resolution, no downscale (max_w=0 means native res).
+        Bayer/Mono: debayer then downscale to max_w for display performance.
+        """
         import cv2
         w, h = self.meta.roi[2], self.meta.roi[3]
+
+        if self.meta.pixfmt == "BGR8":
+            bgr = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
+            return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        elif self.meta.pixfmt == "RGB8":
+            return np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
+
         raw = np.frombuffer(self.data, dtype=np.uint8)
         if raw.size < w * h:
             raise ValueError(f"payload {raw.size} < expected {w*h}")
@@ -69,19 +80,14 @@ class Frame:
             rgb = cv2.cvtColor(raw, codes.get(bayer_pattern, cv2.COLOR_BAYER_RG2RGB))
         elif self.meta.pixfmt == "Mono8":
             rgb = cv2.cvtColor(raw, cv2.COLOR_GRAY2RGB)
-        elif self.meta.pixfmt == "BGR8":
-            bgr = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        elif self.meta.pixfmt == "RGB8":
-            rgb = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
         else:
             rgb = raw.reshape(h, w, 3) if raw.size >= w * h * 3 else cv2.cvtColor(raw, cv2.COLOR_GRAY2RGB)
 
-        # Downscale RGB (3-byte pixels) — safe, no CFA issues
-        scale = max_w / w
-        if scale < 1.0:
-            nw, nh = max(2, int(w * scale)), max(2, int(h * scale))
-            return cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA)
+        if max_w > 0:
+            scale = max_w / w
+            if scale < 1.0:
+                nw, nh = max(2, int(w * scale)), max(2, int(h * scale))
+                return cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA)
         return rgb
 
 
