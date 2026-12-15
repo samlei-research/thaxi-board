@@ -7,20 +7,24 @@ services:
     ipc: host                   # shares /tmp/cam ZeroMQ IPC sockets with host
     privileged: true            # NIC settings, jumbo frames, /dev access
     environment:
-      - ACQ_SIM=0                       # 0 = Arena SDK hardware mode
-      - DISPLAY=${DISPLAY}              # X11 forwarding for the dashboard GUI
-      - XAUTHORITY=/root/.Xauthority
-      - QT_QPA_PLATFORM=xcb
+      DISPLAY: $DISPLAY
+      XAUTHORITY: /tmp/.docker.xauth
+      QT_X11_NO_MITSHM: 1
+      QT_DEBUG_PLUGINS: 1
+      NVIDIA_VISIBLE_DEVICES: all 
+      NVIDIA_DRIVER_CAPABILITIES: all
+      ACQ_SIM: 0                       # 0 = Arena SDK hardware mode
+      QT_QPA_PLATFORM: xcb
       # Arena SDK paths (mounted from project-local folder)
-      - LD_LIBRARY_PATH=/opt/ArenaSDK_Linux_x64/lib64:/opt/ArenaSDK_Linux_x64/Metavision/lib:/opt/ArenaSDK_Linux_x64/GenICam/library/lib/Linux64_x64
-      - GENICAM_GENTL64_PATH=/opt/ArenaSDK_Linux_x64/lib64
+      LD_LIBRARY_PATH: /opt/ArenaSDK_Linux_x64/lib64:/opt/ArenaSDK_Linux_x64/Metavision/lib:/opt/ArenaSDK_Linux_x64/GenICam/library/lib/Linux64_x64
+      GENICAM_GENTL64_PATH: /opt/ArenaSDK_Linux_x64/lib64
     volumes:
       - ./logs:/app/logs
       - ./config:/app/config:ro
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ${HOME}/.Xauthority:/root/.Xauthority:ro
       # Mount Arena SDK from project-local folder
-      - ./ArenaSDK_Linux_x64:/opt/ArenaSDK_Linux_x64:rw
+      - /opt/ArenaSDK_Linux_x64:/opt/ArenaSDK_Linux_x64:rw
     stdin_open: true
     tty: true
     command: dashboard                  # entrypoint starts arena_bridge, then runs the dashboard

@@ -54,7 +54,7 @@ class Frame:
         else:
             raise ValueError(f"Unknown pixfmt: {self.meta.pixfmt}")
 
-    def as_image_fast(self, max_w: int = 480, bayer_pattern: str = "RG") -> np.ndarray:
+    def as_image_fast(self, max_w: int = 1224, bayer_pattern: str = "RG") -> np.ndarray:
         """Debayer full-res (cv2 is fast), then downscale RGB to max_w. Avoids CFA misalignment."""
         import cv2
         w, h = self.meta.roi[2], self.meta.roi[3]

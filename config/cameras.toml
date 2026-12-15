@@ -3,7 +3,7 @@
 # Set `serial` to the GigE Vision serial number of each camera.
 # Use `arv-tool-0.8 list` or ArenaView to read/set DeviceUserID and serial.
 
-nic = "enp4s0"
+nic = "enp129s0f3np3"
 packet_size = 9014
 ring_depth = 8
 ptp_enabled = true          # IEEE 1588 PTP — camera acts as slave to the vehicle's PTP grandmaster
@@ -14,27 +14,22 @@ ptp_wait_timeout_s = 10    # seconds to wait for PTP lock before streaming
 name = "front_left"
 serial = "235000941"
 user_id = "FL"
-width = 1440
+width = 1224
 height = 928
 fps = 10.0
 binning_h = 1
 binning_v = 1
 use_default_device_settings = false
 pixfmt = "BGR8"
-exposure_auto = true
-exposure_target = 187.0
-exposure_us = 80000.0
-gain_auto = true
-gain_target = 1.0
-gain_db = 20.0
-gamma = 1.0
-enabled = false
+gain_db = 0.0
+exposure_us = 15000.0
+enabled = true
 
 [[slots]]
 name = "front_mid"
-serial = "224300586" # thaxi: 224800727
+serial = "224800727" # thaxi: 224800727, desk: 224300586
 user_id = "FM"
-width = 1440
+width = 1224
 height = 928
 fps = 10.0
 binning_h = 1
@@ -48,21 +43,16 @@ enabled = true
 name = "front_right"
 serial = "234800847"
 user_id = "FR"
-width = 1440
+width = 1224
 height = 928
 fps = 10.0
 binning_h = 1
 binning_v = 1
 use_default_device_settings = false
 pixfmt = "BGR8"
-exposure_auto = true
-exposure_target = 187.0
-exposure_us = 80000.0
-gain_auto = true
-gain_target = 1.0
-gain_db = 20.0
-gamma = 1.0
-enabled = false
+gain_db = 0.0
+exposure_us = 15000.0
+enabled = true
 
 [[slots]]
 name = "rear_left"
