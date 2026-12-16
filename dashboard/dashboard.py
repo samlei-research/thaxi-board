@@ -13,23 +13,25 @@ ROOT = Path(__file__).parent.parent
 class DashboardWindow(QMainWindow):
     def __init__(self, endpoint_prefix="ipc:///tmp/cam", ctrl_endpoint="tcp://127.0.0.1:5555"):
         super().__init__()
-        self.setWindowTitle("thaxi-board")
+        self.setWindowTitle("THAXI-BOARD")
         self.resize(1400, 900)
         self.endpoint_prefix = endpoint_prefix
         self.ctrl = ControlClient(ctrl_endpoint)
         self.selected_slot = None
         self.panels = {}
-        self.dino_enabled = True
+        self.dino_enabled = False
         self.logger_proc = None
 
         central = QWidget()
+        central.setStyleSheet("background-color: #ffffff;")
+        self.setStyleSheet("QMainWindow { background-color: #ffffff; }")
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(8, 8, 8, 8)
-        main_layout.setSpacing(8)
+        main_layout.setContentsMargins(24, 24, 24, 24)
+        main_layout.setSpacing(16)
 
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(16)
         for i, slot in enumerate(SLOT_NAMES):
             panel = CameraPanel(slot)
             panel.clicked.connect(self._on_camera_selected)
@@ -44,26 +46,30 @@ class DashboardWindow(QMainWindow):
         bottom.addWidget(self.dino, stretch=2)
 
         ctrl_widget = QWidget()
+        ctrl_widget.setStyleSheet("background-color: #ffffff; border: 3px solid #111111; border-top: 14px solid #14402b;")
         cl = QVBoxLayout(ctrl_widget)
-        cl.setContentsMargins(8, 8, 8, 8)
+        cl.setContentsMargins(16, 16, 16, 16)
         t = QLabel("Controls")
-        t.setStyleSheet("color: #2196f3; font-weight: bold; font-size: 13px;")
+        t.setStyleSheet("color: #111111; font-weight: 700; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;")
         cl.addWidget(t)
         st = QLabel("Selected Camera")
-        st.setStyleSheet("color: #888; font-size: 11px;")
+        st.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         cl.addWidget(st)
         self.sel_label = QLabel("(none)")
-        self.sel_label.setStyleSheet("color: #ccc; font-size: 12px;")
+        self.sel_label.setStyleSheet("color: #111111; font-size: 12px; font-weight: 600;")
         cl.addWidget(self.sel_label)
         cl.addSpacing(8)
 
         self.dino_btn = QPushButton("Disable DINO Panel")
         self.dino_btn.setCheckable(True)
-        self.dino_btn.setChecked(True)
+        self.dino_btn.setChecked(False)
         self.dino_btn.setStyleSheet(
-            "QPushButton { background-color: #1a1a2e; color: #4caf50; padding: 8px;"
-            " border: 1px solid #333; border-radius: 4px; font-weight: bold; }"
-            "QPushButton:!checked { color: #888; }")
+            "QPushButton { background-color: #111111; color: #ffffff; padding: 10px 20px;"
+            " border: none; border-radius: 0px; font-weight: 600; font-size: 12px;"
+            " text-transform: uppercase; letter-spacing: 1px; }"
+            "QPushButton:hover { background-color: #3a8a62; }"
+            "QPushButton:!checked { background-color: #ffffff; color: #111111; border: 2px solid #111111; }"
+            "QPushButton:!checked:hover { background-color: #cfe3d6; }")
         self.dino_btn.clicked.connect(self._on_dino_toggled)
         cl.addWidget(self.dino_btn)
         cl.addSpacing(4)
@@ -71,29 +77,32 @@ class DashboardWindow(QMainWindow):
         self.rec_btn = QPushButton("● Start Recording")
         self.rec_btn.setCheckable(True)
         self.rec_btn.setStyleSheet(
-            "QPushButton { background-color: #1a1a2e; color: #ccc; padding: 8px;"
-            " border: 1px solid #333; border-radius: 4px; font-weight: bold; }"
-            "QPushButton:checked { background-color: #4a1a1a; color: #f44336; }")
+            "QPushButton { background-color: #111111; color: #ffffff; padding: 10px 20px;"
+            " border: none; border-radius: 0px; font-weight: 600; font-size: 12px;"
+            " text-transform: uppercase; letter-spacing: 1px; }"
+            "QPushButton:hover { background-color: #3a8a62; }"
+            "QPushButton:checked { background-color: #14402b; color: #cfe3d6; }"
+            "QPushButton:!checked { background-color: #ffffff; color: #111111; border: 2px solid #111111; }")
         self.rec_btn.clicked.connect(self._on_record_toggled)
         cl.addWidget(self.rec_btn)
         self.rec_status = QLabel("not recording")
-        self.rec_status.setStyleSheet("color: #666; font-size: 10px;")
+        self.rec_status.setStyleSheet("color: #555555; font-size: 10px; font-weight: 500;")
         cl.addWidget(self.rec_status)
         cl.addStretch()
         bottom.addWidget(ctrl_widget, stretch=1)
         main_layout.addLayout(bottom, stretch=2)
 
         self.status_label = QLabel("Initializing...")
-        self.status_label.setStyleSheet("color: #888; font-size: 11px; padding: 4px;")
+        self.status_label.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500; padding: 4px;")
         self.statusBar().addWidget(self.status_label, stretch=1)
 
         self.bayer_combo = QComboBox()
         self.bayer_combo.addItems(["RG", "BG", "GB", "GR"])
         self.bayer_combo.setCurrentText("RG")
-        self.bayer_combo.setStyleSheet("color: #ccc; background-color: #1a1a2e; max-width: 60px;")
+        self.bayer_combo.setStyleSheet("color: #111111; background-color: #ffffff; border: 2px solid #111111; border-radius: 0px; max-width: 60px;")
         self.bayer_combo.currentTextChanged.connect(self._on_bayer_changed)
         bl = QLabel("Bayer:")
-        bl.setStyleSheet("color: #888; font-size: 11px;")
+        bl.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         self.statusBar().addPermanentWidget(bl)
         self.statusBar().addPermanentWidget(self.bayer_combo)
 
@@ -143,7 +152,7 @@ class DashboardWindow(QMainWindow):
                 self.logger_proc = None
             self.rec_btn.setText("● Start Recording")
             self.rec_status.setText("not recording")
-            self.rec_status.setStyleSheet("color: #666; font-size: 10px;")
+            self.rec_status.setStyleSheet("color: #555555; font-size: 10px; font-weight: 500;")
 
     def _update_frames(self):
         for panel in self.panels.values():
@@ -194,18 +203,72 @@ def main():
     args = parser.parse_args()
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    from PySide6.QtGui import QPalette, QColor
+    from PySide6.QtGui import QPalette, QColor, QFont
+    # Bauhaus theme matching samlei.io
+    INK    = QColor(17, 17, 17)       # #111111
+    PAPER  = QColor(255, 255, 255)    # #ffffff
+    GREEN  = QColor(58, 138, 98)      # #3a8a62
+    SAGE   = QColor(207, 227, 214)    # #cfe3d6
+    FOREST = QColor(20, 64, 43)        # #14402b
+    MUTED  = QColor(85, 85, 85)        # #555555
+    RULE   = 4
+
     pal = QPalette()
-    for role, c in [(QPalette.ColorRole.Window, QColor(15,15,26)),
-                     (QPalette.ColorRole.WindowText, QColor(200,200,200)),
-                     (QPalette.ColorRole.Base, QColor(26,26,46)),
-                     (QPalette.ColorRole.Text, QColor(200,200,200)),
-                     (QPalette.ColorRole.Button, QColor(26,26,46)),
-                     (QPalette.ColorRole.ButtonText, QColor(200,200,200)),
-                     (QPalette.ColorRole.Highlight, QColor(33,150,243)),
-                     (QPalette.ColorRole.HighlightedText, QColor(255,255,255))]:
+    for role, c in [(QPalette.ColorRole.Window, PAPER),
+                     (QPalette.ColorRole.WindowText, INK),
+                     (QPalette.ColorRole.Base, PAPER),
+                     (QPalette.ColorRole.Text, INK),
+                     (QPalette.ColorRole.Button, PAPER),
+                     (QPalette.ColorRole.ButtonText, INK),
+                     (QPalette.ColorRole.Highlight, GREEN),
+                     (QPalette.ColorRole.HighlightedText, PAPER),
+                     (QPalette.ColorRole.PlaceholderText, MUTED)]:
         pal.setColor(role, c)
     app.setPalette(pal)
+    app.setFont(QFont("Jost", 10))
+
+    app.setStyleSheet(f"""
+        QMainWindow {{ background-color: #ffffff; }}
+        QWidget {{ background-color: #ffffff; color: #111111; font-family: 'Jost', sans-serif; }}
+        QLabel {{ color: #555555; }}
+
+        /* Section headers — uppercase bold like the site */
+        QLabel[class="title"] {{ color: #111111; font-weight: 700; font-size: 16px;
+            text-transform: uppercase; letter-spacing: 1px; }}
+
+        QPushButton {{
+            background-color: #111111;
+            color: #ffffff;
+            border: none;
+            border-radius: 0px;
+            padding: 10px 20px;
+            font-weight: 600;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }}
+        QPushButton:hover {{ background-color: #3a8a62; }}
+        QPushButton:checked {{ background-color: #3a8a62; color: #ffffff; }}
+        QPushButton:!checked {{ background-color: #ffffff; color: #111111;
+            border: 2px solid #111111; }}
+        QPushButton:!checked:hover {{ background-color: #cfe3d6; }}
+
+        QComboBox {{
+            background-color: #ffffff;
+            color: #111111;
+            border: 2px solid #111111;
+            border-radius: 0px;
+            padding: 4px 8px;
+        }}
+
+        QStatusBar {{
+            background-color: #ffffff;
+            color: #555555;
+            border-top: {RULE}px solid #111111;
+            font-size: 12px;
+        }}
+    """)
+
     win = DashboardWindow(args.endpoint_prefix, args.ctrl)
     win.show()
     sys.exit(app.exec())

@@ -40,14 +40,14 @@ class DINOPanel(QWidget):
         # Header
         header = QHBoxLayout()
         title = QLabel("DINO Feature Panel")
-        title.setStyleSheet("color: #2196f3; font-size: 14px; font-weight: bold;")
+        title.setStyleSheet("color: #111111; font-weight: 700; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;")
         header.addWidget(title)
         header.addStretch()
 
         self.viz_combo = QComboBox()
         self.viz_combo.addItems(["PCA Features", "Similarity Map"])
         self.viz_combo.currentTextChanged.connect(self._on_viz_changed)
-        self.viz_combo.setStyleSheet("color: #ccc; background-color: #1a1a2e;")
+        self.viz_combo.setStyleSheet("color: #111111; background-color: #ffffff; border: 2px solid #111111; border-radius: 0px;")
         header.addWidget(self.viz_combo)
         layout.addLayout(header)
 
@@ -55,18 +55,18 @@ class DINOPanel(QWidget):
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setMinimumSize(320, 240)
-        self.image_label.setStyleSheet("background-color: #1a1a2e; border-radius: 4px; color: #555;")
+        self.image_label.setStyleSheet("background-color: #ffffff; border: 4px solid #111111; border-radius: 0px; color: #555555;")
         self.image_label.setText("Select a camera to start DINO")
         layout.addWidget(self.image_label, stretch=1)
 
         # Info bar
         info = QHBoxLayout()
         self.info_label = QLabel("Model: loading...")
-        self.info_label.setStyleSheet("color: #888; font-size: 11px;")
+        self.info_label.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         info.addWidget(self.info_label)
         info.addStretch()
         self.fps_label = QLabel("0 feat FPS")
-        self.fps_label.setStyleSheet("color: #888; font-size: 11px;")
+        self.fps_label.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         info.addWidget(self.fps_label)
         layout.addLayout(info)
 

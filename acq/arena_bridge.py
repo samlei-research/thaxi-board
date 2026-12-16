@@ -35,7 +35,7 @@ class ArenaCam:
                  binning_h=1, binning_v=1, use_default=False,
                  exposure_auto=False, exposure_target=187.0,
                  gain_auto=False, gain_target=1.0, gamma=1.0,
-                 ptp_enabled=False, ptp_timeout=10.0):
+                 ptp_enabled=False, ptp_timeout=10.0, packet_delay_base=80):
         self.slot, self.dev_id = slot, dev_id
         self.w, self.h, self.fps = w, h, fps
         self.exp, self.gain, self.pixfmt = exp, gain, pixfmt
@@ -47,6 +47,7 @@ class ArenaCam:
         self.ptp_enabled = ptp_enabled
         self.ptp_timeout = ptp_timeout
         self._cam_index = 0  # set by main() for unique GevSCPD
+        self.packet_delay_base = packet_delay_base
         self.ptp_status = "disabled"   # disabled | waiting | locked | timeout | error
         self.ptp_grandmaster = ""
         self.ptp_raw_status = ""       # raw GevIEEE1588Status from camera
@@ -100,7 +101,7 @@ class ArenaCam:
             ("AcquisitionFrameRate", self.fps),
             ("GevSCPSPacketSize", 9014),
             # Unique inter-packet delay per camera to avoid collisions on shared switch
-            ("GevSCPD", 80 + self._cam_index * 400),
+            ("GevSCPD", self.packet_delay_base + self._cam_index * 400),
             # Cap exposure so it never exceeds the frame period (1/fps) —
             # otherwise auto-exposure forces the camera to drop FPS
             ("ExposureTimeLimit", 1_000_000.0 / self.fps if self.fps > 0 else 100_000.0),
@@ -284,7 +285,8 @@ def main():
                      gain_target=float(slot.get("gain_target", 1.0)),
                      gamma=float(slot.get("gamma", 1.0)),
                      ptp_enabled=ptp_enabled,
-                     ptp_timeout=ptp_timeout)
+                     ptp_timeout=ptp_timeout,
+                     packet_delay_base=int(cfg.get("packet_delay_base", 80)))
         c._cam_index = len(cams)
         try:
             c.start()

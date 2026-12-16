@@ -39,9 +39,12 @@ class CameraPanel(QFrame):
         self.bayer_pattern: str = "RG"  # RG, BG, GB, GR — change if colors look wrong
         self.ptp_status: str = ""  # updated from control API stats
 
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setFrameShape(QFrame.Shape.NoFrame)
         self.setMinimumSize(320, 240)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet(
+            "CameraPanel { background-color: #ffffff; border: 3px solid #111111; border-top: 14px solid #3a8a62; border-radius: 0px; }"
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -49,24 +52,24 @@ class CameraPanel(QFrame):
         # Image display
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_label.setStyleSheet("background-color: #1a1a2e; border-radius: 4px;")
+        self.image_label.setStyleSheet("background-color: #ffffff; border: 4px solid #111111; border-radius: 0px;")
         self.image_label.setText("OFFLINE")
         self.image_label.setStyleSheet(
-            "background-color: #1a1a2e; color: #555; border-radius: 4px; "
-            "font-size: 14px; font-weight: bold;"
+            "background-color: #ffffff; color: #555555; border: 4px solid #111111; border-radius: 0px; "
+            "font-size: 13px;"
         )
         layout.addWidget(self.image_label, stretch=1)
 
         # Status bar
         status_layout = QHBoxLayout()
         self.name_label = QLabel(slot)
-        self.name_label.setStyleSheet("color: #ccc; font-weight: bold; font-size: 12px;")
+        self.name_label.setStyleSheet("color: #111111; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;")
         self.status_label = QLabel("offline")
-        self.status_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.status_label.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         self.fps_label = QLabel("0 FPS")
-        self.fps_label.setStyleSheet("color: #888; font-size: 11px;")
+        self.fps_label.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         self.ptp_label = QLabel("")
-        self.ptp_label.setStyleSheet("color: #666; font-size: 10px; font-weight: bold;")
+        self.ptp_label.setStyleSheet("color: #555555; font-size: 10px; font-weight: 500; font-weight: bold;")
         status_layout.addWidget(self.name_label)
         status_layout.addWidget(self.ptp_label)
         status_layout.addWidget(self.status_label, stretch=1)
@@ -75,7 +78,7 @@ class CameraPanel(QFrame):
 
         # Exposure/gain readout
         self.params_label = QLabel("")
-        self.params_label.setStyleSheet("color: #666; font-size: 10px;")
+        self.params_label.setStyleSheet("color: #555555; font-size: 10px; font-weight: 500;")
         layout.addWidget(self.params_label)
 
         self._update_style()
@@ -161,18 +164,18 @@ class CameraPanel(QFrame):
         self.ptp_status = status
         if status == "locked":
             self.ptp_label.setText("PTP ✓")
-            self.ptp_label.setStyleSheet("color: #4caf50; font-size: 10px; font-weight: bold;")
+            self.ptp_label.setStyleSheet("color: #3a8a62; font-size: 11px; font-weight: 700; text-transform: uppercase;")
         elif status == "timeout":
             self.ptp_label.setText("PTP ✗")
-            self.ptp_label.setStyleSheet("color: #f44336; font-size: 10px; font-weight: bold;")
+            self.ptp_label.setStyleSheet("color: #111111; background-color: #cfe3d6; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 1px 6px;")
         elif status == "waiting":
             self.ptp_label.setText("PTP …")
-            self.ptp_label.setStyleSheet("color: #ff9800; font-size: 10px; font-weight: bold;")
+            self.ptp_label.setStyleSheet("color: #14402b; font-size: 11px; font-weight: 700; text-transform: uppercase;")
         elif status == "disabled":
             self.ptp_label.setText("")
         else:
             self.ptp_label.setText(f"PTP:{status}" if status else "")
-            self.ptp_label.setStyleSheet("color: #666; font-size: 10px; font-weight: bold;")
+            self.ptp_label.setStyleSheet("color: #555555; font-size: 10px; font-weight: 500; font-weight: bold;")
 
     def set_selected(self, selected: bool):
         self.selected = selected
@@ -180,7 +183,7 @@ class CameraPanel(QFrame):
 
     def _set_online(self):
         self.status_label.setText("online")
-        self.status_label.setStyleSheet("color: #4caf50; font-size: 11px;")
+        self.status_label.setStyleSheet("color: #3a8a62; font-size: 11px; font-weight: 700; text-transform: uppercase;")
         self._update_style()
 
     def _set_offline(self):
@@ -188,7 +191,7 @@ class CameraPanel(QFrame):
         self.fps = 0.0
         self.fps_label.setText("0 FPS")
         self.status_label.setText("offline")
-        self.status_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.status_label.setStyleSheet("color: #555555; font-size: 11px; font-weight: 500;")
         self.image_label.setText("OFFLINE")
         self.image_label.setStyleSheet(
             "background-color: #1a1a2e; color: #555; border-radius: 4px; "
@@ -197,11 +200,14 @@ class CameraPanel(QFrame):
         self._update_style()
 
     def _update_style(self):
-        border = "3px solid #2196f3" if self.selected else "1px solid #333"
-        bg = "#16213e" if self.selected else "#0f0f1a"
-        self.setStyleSheet(
-            f"CameraPanel {{ background-color: {bg}; border: {border}; border-radius: 6px; }}"
-        )
+        if self.selected:
+            self.setStyleSheet(
+                "CameraPanel { background-color: #cfe3d6; border: 3px solid #111111; border-top: 14px solid #14402b; border-radius: 0px; }"
+            )
+        else:
+            self.setStyleSheet(
+                "CameraPanel { background-color: #ffffff; border: 3px solid #111111; border-top: 14px solid #3a8a62; border-radius: 0px; }"
+            )
 
     def mousePressEvent(self, event):
         self.clicked.emit(self.slot)

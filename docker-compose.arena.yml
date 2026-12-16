@@ -14,6 +14,7 @@ services:
       NVIDIA_VISIBLE_DEVICES: all 
       NVIDIA_DRIVER_CAPABILITIES: all
       ACQ_SIM: 0                       # 0 = Arena SDK hardware mode
+      ROS_DOMAIN_ID: 123                # ROS2 Humble domain
       QT_QPA_PLATFORM: xcb
       # Arena SDK paths (mounted from project-local folder)
       LD_LIBRARY_PATH: /opt/ArenaSDK_Linux_x64/lib64:/opt/ArenaSDK_Linux_x64/Metavision/lib:/opt/ArenaSDK_Linux_x64/GenICam/library/lib/Linux64_x64

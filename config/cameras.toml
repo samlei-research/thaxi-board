@@ -6,6 +6,7 @@
 nic = "enp129s0f3np3"
 packet_size = 9014
 ring_depth = 8
+packet_delay_base = 80       # GevSCPD base ticks; each camera gets base + index*400
 ptp_enabled = true          # IEEE 1588 PTP — camera acts as slave to the vehicle's PTP grandmaster
 ptp_domain = 0              # PTP domain (0-255), must match the vehicle PTP server
 ptp_wait_timeout_s = 10    # seconds to wait for PTP lock before streaming
