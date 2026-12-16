@@ -35,7 +35,7 @@ class ArenaCam:
                  binning_h=1, binning_v=1, use_default=False,
                  exposure_auto=False, exposure_target=187.0,
                  gain_auto=False, gain_target=1.0, gamma=1.0,
-                 ptp_enabled=False, ptp_timeout=10.0, packet_delay_base=80):
+                 ptp_enabled=False, ptp_timeout=10.0, packet_delay_base=80, trigger_offset_ms=0.0, start_delay_ms=0.0):
         self.slot, self.dev_id = slot, dev_id
         self.w, self.h, self.fps = w, h, fps
         self.exp, self.gain, self.pixfmt = exp, gain, pixfmt
@@ -48,6 +48,8 @@ class ArenaCam:
         self.ptp_timeout = ptp_timeout
         self._cam_index = 0  # set by main() for unique GevSCPD
         self.packet_delay_base = packet_delay_base
+        self.trigger_offset_ms = trigger_offset_ms  # trigger-to-capture latency for timestamp correction
+        self.start_delay_ms = start_delay_ms  # negative = start streaming earlier to align frame arrival
         self.ptp_status = "disabled"   # disabled | waiting | locked | timeout | error
         self.ptp_grandmaster = ""
         self.ptp_raw_status = ""       # raw GevIEEE1588Status from camera
@@ -209,6 +211,16 @@ class ArenaCam:
                 except Exception: pass
         except Exception:
             pass
+        # Stagger start so frames from all cameras arrive simultaneously.
+        # Cameras with longer trigger latency get a negative delay (start earlier).
+        if self.start_delay_ms != 0:
+            import time as _t
+            delay_s = self.start_delay_ms / 1000.0
+            if delay_s > 0:
+                _t.sleep(delay_s)
+            # negative delay: we can't go back in time, so log intent
+            else:
+                print(f"[{self.slot}] start_delay={self.start_delay_ms}ms (would start earlier — ensure this camera's start() is called first)", flush=True)
         self.device.start_stream(30)
         self.running = True
         print(f"[{self.slot}] streaming {self.dev_id} {self.w}x{self.h}@{self.fps}fps", flush=True)
@@ -225,8 +237,10 @@ class ArenaCam:
             data = buf.data
             payload = data.tobytes() if hasattr(data, 'tobytes') else bytes(data)
             ts = getattr(buf, 'timestamp_ns', int(time.time() * 1e9))
+            # Correct for trigger-to-capture latency so frames align across cameras
+            ts_corrected = int(ts) - int(self.trigger_offset_ms * 1_000_000)
             meta = {
-                "monotonic_ns": int(ts), "wallclock_ns": int(time.time() * 1e9),
+                "monotonic_ns": ts_corrected, "wallclock_ns": int(time.time() * 1e9),
                 "serial": self.dev_id, "slot": self.slot,
                 "roi": [0, 0, bw, bh], "pixfmt": self.pixfmt,
                 "exposure_us": self.exp, "gain_db": self.gain, "seq": self.seq,
@@ -267,6 +281,8 @@ def main():
     for d in infos:
         print(f"  serial={d["serial"]} ip={d["ip"]} model={d["model"]}", flush=True)
 
+    # Start cameras with most-negative start_delay first so slow cameras trigger early
+    slots.sort(key=lambda s: float(s.get("start_delay_ms", 0.0)))
     for slot in slots:
         serial = slot.get("serial", "")
         dev_id = serial if serial else (infos[0]["serial"] if system.device_infos else "")
@@ -286,7 +302,9 @@ def main():
                      gamma=float(slot.get("gamma", 1.0)),
                      ptp_enabled=ptp_enabled,
                      ptp_timeout=ptp_timeout,
-                     packet_delay_base=int(cfg.get("packet_delay_base", 80)))
+                     packet_delay_base=int(cfg.get("packet_delay_base", 80)),
+                     trigger_offset_ms=float(slot.get("trigger_offset_ms", 0.0)),
+                     start_delay_ms=float(slot.get("start_delay_ms", 0.0)))
         c._cam_index = len(cams)
         try:
             c.start()

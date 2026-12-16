@@ -73,6 +73,8 @@ gain_auto = true
 gain_target = 1.0
 gain_db = 0.0
 gamma = 1.0
+trigger_offset_ms = 8.0    # trigger-to-capture latency, correct timestamp
+start_delay_ms = 0.0       # delay before start_stream; negative = start earlier to compensate latency
 enabled = false
 
 [[slots]]
@@ -93,6 +95,8 @@ gain_auto = true
 gain_target = 1.0
 gain_db = 0.0
 gamma = 1.0
+trigger_offset_ms = 8.0    # trigger-to-capture latency, correct timestamp
+start_delay_ms = 0.0       # delay before start_stream; negative = start earlier to compensate latency
 enabled = false
 
 [[slots]]
@@ -113,4 +117,6 @@ gain_auto = true
 gain_target = 1.0
 gain_db = 0.0
 gamma = 1.0
+trigger_offset_ms = 8.0    # trigger-to-capture latency, correct timestamp
+start_delay_ms = 0.0       # delay before start_stream; negative = start earlier to compensate latency
 enabled = false
