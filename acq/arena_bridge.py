@@ -98,6 +98,8 @@ class ArenaCam:
             ("AcquisitionFrameRateEnable", True),
             ("AcquisitionFrameRate", self.fps),
             ("GevSCPSPacketSize", 9014),
+            # Interleave packets from multiple cameras to avoid switch buffer overflow
+            ("GevSCPD", 80),
             # Cap exposure so it never exceeds the frame period (1/fps) —
             # otherwise auto-exposure forces the camera to drop FPS
             ("ExposureTimeLimit", 1_000_000.0 / self.fps if self.fps > 0 else 100_000.0),
@@ -196,7 +198,16 @@ class ArenaCam:
             print(f"[{self.slot}] WARNING: requested pixfmt={self.pixfmt} but camera reports {actual_pixfmt}", flush=True)
             self.pixfmt = actual_pixfmt  # use actual format for downstream decoding
         print(f"[{self.slot}] actual {self.w}x{self.h} pixfmt={self.pixfmt}", flush=True)
-        self.device.start_stream(8)
+
+        # Stream buffer handling: NewestOnly + 30 buffers to avoid backup when display lags
+        try:
+            stream_nm = self.device.stream_nodemap if hasattr(self.device, 'stream_nodemap') else None
+            if stream_nm:
+                try: stream_nm.get_node("StreamBufferHandlingMode").value = "NewestOnly"
+                except Exception: pass
+        except Exception:
+            pass
+        self.device.start_stream(30)
         self.running = True
         print(f"[{self.slot}] streaming {self.dev_id} {self.w}x{self.h}@{self.fps}fps", flush=True)
 
@@ -330,10 +341,20 @@ def main():
 
     def stats():
         while True:
-            time.sleep(2)
+            time.sleep(5)
             for c in cams:
                 ptp = f" ptp={c.ptp_status}" if c.ptp_enabled else ""
-                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}{ptp}", flush=True)
+                diag = ""
+                try:
+                    snm = c.device.stream_nodemap if c.device else None
+                    if snm:
+                        resends = snm.get_node("StreamPacketResendRequestCount").value
+                        lost = snm.get_node("StreamLostFrameCount").value
+                        actual_fps = c.device.nodemap.get_node("AcquisitionResultingFrameRate").value
+                        diag = f" resends={resends} lost={lost} actual_fps={actual_fps:.1f}"
+                except Exception:
+                    pass
+                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}{ptp}{diag}", flush=True)
     threading.Thread(target=stats, daemon=True).start()
 
     print("Running. Ctrl+C to stop.", flush=True)
