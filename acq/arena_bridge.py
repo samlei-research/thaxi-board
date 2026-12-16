@@ -46,6 +46,7 @@ class ArenaCam:
         self.gamma = gamma
         self.ptp_enabled = ptp_enabled
         self.ptp_timeout = ptp_timeout
+        self._cam_index = 0  # set by main() for unique GevSCPD
         self.ptp_status = "disabled"   # disabled | waiting | locked | timeout | error
         self.ptp_grandmaster = ""
         self.ptp_raw_status = ""       # raw GevIEEE1588Status from camera
@@ -98,8 +99,8 @@ class ArenaCam:
             ("AcquisitionFrameRateEnable", True),
             ("AcquisitionFrameRate", self.fps),
             ("GevSCPSPacketSize", 9014),
-            # Interleave packets from multiple cameras to avoid switch buffer overflow
-            ("GevSCPD", 80),
+            # Unique inter-packet delay per camera to avoid collisions on shared switch
+            ("GevSCPD", 80 + self._cam_index * 400),
             # Cap exposure so it never exceeds the frame period (1/fps) —
             # otherwise auto-exposure forces the camera to drop FPS
             ("ExposureTimeLimit", 1_000_000.0 / self.fps if self.fps > 0 else 100_000.0),
@@ -284,6 +285,7 @@ def main():
                      gamma=float(slot.get("gamma", 1.0)),
                      ptp_enabled=ptp_enabled,
                      ptp_timeout=ptp_timeout)
+        c._cam_index = len(cams)
         try:
             c.start()
             threading.Thread(target=c.loop, daemon=True).start()
@@ -351,7 +353,10 @@ def main():
                         resends = snm.get_node("StreamPacketResendRequestCount").value
                         lost = snm.get_node("StreamLostFrameCount").value
                         actual_fps = c.device.nodemap.get_node("AcquisitionResultingFrameRate").value
-                        diag = f" resends={resends} lost={lost} actual_fps={actual_fps:.1f}"
+                        link_speed = c.device.nodemap.get_node("DeviceLinkSpeed").value
+                        pkt_size = snm.get_node("GevSCPSPacketSize").value
+                        link_gbps = link_speed / 1e9
+                        diag = f" resends={resends} lost={lost} fps={actual_fps:.1f} link={link_gbps:.1f}G pkt={pkt_size}"
                 except Exception:
                     pass
                 print(f"[{c.slot}] cap={c.captured} drop={c.dropped}{ptp}{diag}", flush=True)
