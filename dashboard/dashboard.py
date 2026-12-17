@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout
     QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget)
 from camera_panel import SLOT_NAMES, CameraPanel
 from dino_panel import DINOPanel
+from sensor_panel import SensorPanel
 from transport import ControlClient
 
 ROOT = Path(__file__).parent.parent
@@ -32,6 +33,10 @@ class DashboardWindow(QMainWindow):
 
         grid = QGridLayout()
         grid.setSpacing(16)
+        grid.setRowStretch(0, 1)
+        grid.setRowStretch(1, 1)
+        for c in range(3):
+            grid.setColumnStretch(c, 1)
         for i, slot in enumerate(SLOT_NAMES):
             panel = CameraPanel(slot)
             panel.clicked.connect(self._on_camera_selected)
@@ -43,7 +48,12 @@ class DashboardWindow(QMainWindow):
 
         bottom = QHBoxLayout()
         self.dino = DINOPanel()
+        self.sensor_panel = SensorPanel()
         bottom.addWidget(self.dino, stretch=2)
+        bottom.addWidget(self.sensor_panel, stretch=2)
+        # DINO disabled by default → show sensor panel instead
+        self.dino.setVisible(self.dino_enabled)
+        self.sensor_panel.setVisible(not self.dino_enabled)
 
         ctrl_widget = QWidget()
         ctrl_widget.setStyleSheet("background-color: #ffffff; border: 3px solid #111111; border-top: 14px solid #14402b;")
@@ -98,7 +108,7 @@ class DashboardWindow(QMainWindow):
 
         self.bayer_combo = QComboBox()
         self.bayer_combo.addItems(["RG", "BG", "GB", "GR"])
-        self.bayer_combo.setCurrentText("RG")
+        self.bayer_combo.setCurrentText("BG")
         self.bayer_combo.setStyleSheet("color: #111111; background-color: #ffffff; border: 2px solid #111111; border-radius: 0px; max-width: 60px;")
         self.bayer_combo.currentTextChanged.connect(self._on_bayer_changed)
         bl = QLabel("Bayer:")
@@ -129,6 +139,7 @@ class DashboardWindow(QMainWindow):
         self.dino_enabled = checked
         self.dino_btn.setText("Enable DINO Panel" if not checked else "Disable DINO Panel")
         self.dino.setVisible(checked)
+        self.sensor_panel.setVisible(not checked)
         if not checked:
             self.dino.set_camera(None, self.endpoint_prefix)
         elif self.selected_slot:
@@ -159,6 +170,8 @@ class DashboardWindow(QMainWindow):
             panel.update_frame()
         if self.dino_enabled and self.dino.isVisible():
             self.dino.update()
+        if self.sensor_panel.isVisible():
+            self.sensor_panel.update()
 
     def _update_stats(self):
         try:

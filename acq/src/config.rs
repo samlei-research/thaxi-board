@@ -61,8 +61,8 @@ pub struct CameraSlot {
     pub enabled: bool,
 }
 
-fn default_width() -> u32 { 1440 }
-fn default_height() -> u32 { 1080 }
+fn default_width() -> u32 { 0 }  // 0 = camera default
+fn default_height() -> u32 { 0 }  // 0 = camera default
 fn default_fps() -> f64 { 10.0 }
 fn default_exposure() -> f64 { 80_000.0 } // 80 ms
 fn default_gain() -> f64 { 0.0 }
@@ -113,42 +113,42 @@ impl Default for Config {
             slots: vec![
                 CameraSlot {
                     name: "front_left".into(), serial: String::new(), user_id: "FL".into(),
-                    width: 1440, height: 1080, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
+                    width: 0, height: 0, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
                     pixfmt: "BGR8".into(), binning_h: 1, binning_v: 1,
                     use_default_device_settings: false, exposure_auto: true, exposure_target: 187.0,
                     gain_auto: true, gain_target: 1.0, gamma: 1.0, enabled: true,
                 },
                 CameraSlot {
                     name: "front_mid".into(), serial: String::new(), user_id: "FM".into(),
-                    width: 1440, height: 1080, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
+                    width: 0, height: 0, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
                     pixfmt: "BGR8".into(), binning_h: 1, binning_v: 1,
                     use_default_device_settings: false, exposure_auto: true, exposure_target: 187.0,
                     gain_auto: true, gain_target: 1.0, gamma: 1.0, enabled: true,
                 },
                 CameraSlot {
                     name: "front_right".into(), serial: String::new(), user_id: "FR".into(),
-                    width: 1440, height: 1080, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
+                    width: 0, height: 0, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
                     pixfmt: "BGR8".into(), binning_h: 1, binning_v: 1,
                     use_default_device_settings: false, exposure_auto: true, exposure_target: 187.0,
                     gain_auto: true, gain_target: 1.0, gamma: 1.0, enabled: true,
                 },
                 CameraSlot {
                     name: "rear_left".into(), serial: String::new(), user_id: "RL".into(),
-                    width: 1440, height: 1080, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
+                    width: 0, height: 0, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
                     pixfmt: "BGR8".into(), binning_h: 1, binning_v: 1,
                     use_default_device_settings: false, exposure_auto: true, exposure_target: 187.0,
                     gain_auto: true, gain_target: 1.0, gamma: 1.0, enabled: false,
                 },
                 CameraSlot {
                     name: "rear_mid".into(), serial: String::new(), user_id: "RM".into(),
-                    width: 1440, height: 1080, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
+                    width: 0, height: 0, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
                     pixfmt: "BGR8".into(), binning_h: 1, binning_v: 1,
                     use_default_device_settings: false, exposure_auto: true, exposure_target: 187.0,
                     gain_auto: true, gain_target: 1.0, gamma: 1.0, enabled: false,
                 },
                 CameraSlot {
                     name: "rear_right".into(), serial: String::new(), user_id: "RR".into(),
-                    width: 1440, height: 1080, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
+                    width: 0, height: 0, fps: 10.0, exposure_us: 80_000.0, gain_db: 0.0,
                     pixfmt: "BGR8".into(), binning_h: 1, binning_v: 1,
                     use_default_device_settings: false, exposure_auto: true, exposure_target: 187.0,
                     gain_auto: true, gain_target: 1.0, gamma: 1.0, enabled: false,

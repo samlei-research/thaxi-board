@@ -13,6 +13,64 @@ import numpy as np
 import zmq
 
 
+# ── Debayer ──
+
+# Bayer CFA patterns mapped to OpenCV conversion codes.
+# The pattern name describes the 2x2 top-left pixel arrangement:
+#   RG = [R G; G B], BG = [B G; G R], GB = [G B; R G], GR = [G R; B G]
+BAYER_CODES = {
+    "RG": None,  # filled lazily (cv2 may not have all variants)
+    "BG": None,
+    "GB": None,
+    "GR": None,
+}
+
+_BAYER_INIT = False
+
+def _init_bayer_codes():
+    global _BAYER_INIT
+    if _BAYER_INIT:
+        return
+    import cv2
+    BAYER_CODES["RG"] = cv2.COLOR_BAYER_RG2RGB
+    BAYER_CODES["BG"] = cv2.COLOR_BAYER_BG2RGB
+    BAYER_CODES["GB"] = cv2.COLOR_BAYER_GB2RGB
+    BAYER_CODES["GR"] = cv2.COLOR_BAYER_GR2RGB
+    _BAYER_INIT = True
+
+
+def debayer(raw: np.ndarray, pattern: str = "BG") -> np.ndarray:
+    """Debayer a single-channel BayerRG8 image to RGB.
+
+    Args:
+        raw: (h, w) uint8 single-channel Bayer image.
+        pattern: CFA pattern — "RG", "BG", "GB", or "GR".
+
+    Returns:
+        (h, w, 3) uint8 RGB image.
+    """
+    import cv2
+    _init_bayer_codes()
+    code = BAYER_CODES.get(pattern, cv2.COLOR_BAYER_BG2RGB)
+    return cv2.cvtColor(raw, code)
+
+
+def debayer_fast(raw: np.ndarray, max_w: int, pattern: str = "BG") -> np.ndarray:
+    """Debayer full-res then downscale to max_w (INTER_AREA for quality).
+
+    Debayer must happen at full resolution to avoid CFA misalignment;
+    downscaling the RGB result is safe.
+    """
+    import cv2
+    rgb = debayer(raw, pattern)
+    h, w = rgb.shape[:2]
+    if max_w > 0 and w > max_w:
+        scale = max_w / w
+        nw, nh = max(2, int(w * scale)), max(2, int(h * scale))
+        return cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA)
+    return rgb
+
+
 @dataclass
 class FrameMeta:
     monotonic_ns: int
@@ -31,18 +89,19 @@ class Frame:
     meta: FrameMeta
     data: bytes
 
-    def as_image(self, bayer_pattern: str = "RG") -> np.ndarray:
+    def as_image(self, bayer_pattern: str = "BG") -> np.ndarray:
         """Convert raw payload to RGB numpy image. Full resolution debayer."""
         w, h = self.meta.roi[2], self.meta.roi[3]
         import cv2
-        if self.meta.pixfmt == "BayerRG8":
+        if self.meta.pixfmt in ("BayerRG8", "BayerGR8", "BayerGB8", "BayerBG8"):
             raw = np.frombuffer(self.data, dtype=np.uint8)
             if raw.size < w * h:
                 raise ValueError(f"payload {raw.size} < expected {w*h}")
             raw = raw[: w * h].reshape(h, w)
-            codes = {"RG": cv2.COLOR_BAYER_RG2RGB, "BG": cv2.COLOR_BAYER_BG2RGB,
-                     "GB": cv2.COLOR_BAYER_GB2RGB, "GR": cv2.COLOR_BAYER_GR2RGB}
-            return cv2.cvtColor(raw, codes.get(bayer_pattern, cv2.COLOR_BAYER_RG2RGB))
+            # Auto-detect pattern from pixfmt suffix if not BayerRG8
+            if self.meta.pixfmt != "BayerRG8":
+                pattern = self.meta.pixfmt.replace("Bayer", "").replace("8", "")
+            return debayer(raw, pattern or bayer_pattern)
         elif self.meta.pixfmt == "Mono8":
             raw = np.frombuffer(self.data, dtype=np.uint8)[: w * h].reshape(h, w)
             return cv2.cvtColor(raw, cv2.COLOR_GRAY2RGB)
@@ -51,10 +110,13 @@ class Frame:
         elif self.meta.pixfmt == "BGR8":
             bgr = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
             return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        elif self.meta.pixfmt in ("YUV422_8_UYVY", "YUV422_8"):
+            yuv = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 2].reshape(h, w, 2)
+            return cv2.cvtColor(yuv, cv2.COLOR_YUV2RGB_UYVY)
         else:
             raise ValueError(f"Unknown pixfmt: {self.meta.pixfmt}")
 
-    def as_image_fast(self, max_w: int = 0, bayer_pattern: str = "RG") -> np.ndarray:
+    def as_image_fast(self, max_w: int = 0, bayer_pattern: str = "BG") -> np.ndarray:
         """Convert raw payload to RGB numpy image.
 
         BGR8/RGB8: full resolution, no downscale (max_w=0 means native res).
@@ -66,6 +128,9 @@ class Frame:
         if self.meta.pixfmt == "BGR8":
             bgr = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
             return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        elif self.meta.pixfmt in ("YUV422_8_UYVY", "YUV422_8"):
+            yuv = np.frombuffer(self.data, dtype=np.uint8)[: w * h * 2].reshape(h, w, 2)
+            return cv2.cvtColor(yuv, cv2.COLOR_YUV2RGB_UYVY)
         elif self.meta.pixfmt == "RGB8":
             return np.frombuffer(self.data, dtype=np.uint8)[: w * h * 3].reshape(h, w, 3)
 
@@ -74,10 +139,10 @@ class Frame:
             raise ValueError(f"payload {raw.size} < expected {w*h}")
         raw = raw[: w * h].reshape(h, w)
 
-        if self.meta.pixfmt == "BayerRG8":
-            codes = {"RG": cv2.COLOR_BAYER_RG2RGB, "BG": cv2.COLOR_BAYER_BG2RGB,
-                     "GB": cv2.COLOR_BAYER_GB2RGB, "GR": cv2.COLOR_BAYER_GR2RGB}
-            rgb = cv2.cvtColor(raw, codes.get(bayer_pattern, cv2.COLOR_BAYER_RG2RGB))
+        if self.meta.pixfmt in ("BayerRG8", "BayerGR8", "BayerGB8", "BayerBG8"):
+            if self.meta.pixfmt != "BayerRG8":
+                bayer_pattern = self.meta.pixfmt.replace("Bayer", "").replace("8", "")
+            rgb = debayer(raw, bayer_pattern)
         elif self.meta.pixfmt == "Mono8":
             rgb = cv2.cvtColor(raw, cv2.COLOR_GRAY2RGB)
         else:

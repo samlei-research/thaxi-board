@@ -21,7 +21,10 @@ def frame_to_wire(meta, payload):
 
 
 def parse_toml(path):
-    import tomllib
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib
     with open(path, "rb") as f:
         return tomllib.load(f)
 
@@ -35,7 +38,10 @@ class ArenaCam:
                  binning_h=1, binning_v=1, use_default=False,
                  exposure_auto=False, exposure_target=187.0,
                  gain_auto=False, gain_target=1.0, gamma=1.0,
-                 ptp_enabled=False, ptp_timeout=10.0, packet_delay_base=80, trigger_offset_ms=0.0, start_delay_ms=0.0):
+                 ptp_enabled=False, ptp_timeout=10.0, packet_delay_base=80, trigger_offset_ms=0.0, start_delay_ms=0.0,
+                 exposure_limit_us=0.0, raw_slot=None, binning_mode="Average"):
+        self.raw_slot = raw_slot or {}
+        self.binning_mode = binning_mode
         self.slot, self.dev_id = slot, dev_id
         self.w, self.h, self.fps = w, h, fps
         self.exp, self.gain, self.pixfmt = exp, gain, pixfmt
@@ -50,6 +56,7 @@ class ArenaCam:
         self.packet_delay_base = packet_delay_base
         self.trigger_offset_ms = trigger_offset_ms  # trigger-to-capture latency for timestamp correction
         self.start_delay_ms = start_delay_ms  # negative = start streaming earlier to align frame arrival
+        self.exposure_limit_us = exposure_limit_us  # 0 = no limit
         self.ptp_status = "disabled"   # disabled | waiting | locked | timeout | error
         self.ptp_grandmaster = ""
         self.ptp_raw_status = ""       # raw GevIEEE1588Status from camera
@@ -82,48 +89,68 @@ class ArenaCam:
         self.device = devs[0] if isinstance(devs, list) else devs
         nm = self.device.nodemap
 
+        rs = self.raw_slot
+        def is_set(key): return key in rs
+
         if not self.use_default:
-            nm.get_node("Width").value = self.w
-            nm.get_node("Height").value = self.h
-            nm.get_node("OffsetX").value = 0
-            nm.get_node("OffsetY").value = 0
-            nm.get_node("PixelFormat").value = self.pixfmt
+            # Full control mode
+            try: nm.get_node("BinningHorizontal").value = 1
+            except Exception: pass
+            try: nm.get_node("BinningVertical").value = 1
+            except Exception: pass
             if self.binning_h > 1:
                 try: nm.get_node("BinningHorizontal").value = self.binning_h
-                except Exception: pass
+                except Exception as e: print(f"[{self.slot}] BinH={self.binning_h} failed: {e}", flush=True)
             if self.binning_v > 1:
                 try: nm.get_node("BinningVertical").value = self.binning_v
+                except Exception as e: print(f"[{self.slot}] BinV={self.binning_v} failed: {e}", flush=True)
+            if self.binning_h > 1 or self.binning_v > 1:
+                try: nm.get_node("BinningMode").value = self.binning_mode
                 except Exception: pass
+            if is_set("width") and self.w > 0: nm.get_node("Width").value = self.w
+            if is_set("height") and self.h > 0: nm.get_node("Height").value = self.h
+            if is_set("width") or is_set("height"):
+                nm.get_node("OffsetX").value = 0
+                nm.get_node("OffsetY").value = 0
+            if is_set("pixfmt"): nm.get_node("PixelFormat").value = self.pixfmt
+        else:
+            # use_default_device_settings=true: ONLY write keys explicitly in config
+            if is_set("binning_h") and self.binning_h > 1:
+                try: nm.get_node("BinningHorizontal").value = self.binning_h
+                except Exception as e: print(f"[{self.slot}] BinH={self.binning_h} failed: {e}", flush=True)
+            if is_set("binning_v") and self.binning_v > 1:
+                try: nm.get_node("BinningVertical").value = self.binning_v
+                except Exception as e: print(f"[{self.slot}] BinV={self.binning_v} failed: {e}", flush=True)
+            if (is_set("binning_h") and self.binning_h > 1) or (is_set("binning_v") and self.binning_v > 1):
+                try: nm.get_node("BinningMode").value = self.binning_mode
+                except Exception: pass
+            if is_set("width") and self.w > 0: nm.get_node("Width").value = self.w
+            if is_set("height") and self.h > 0: nm.get_node("Height").value = self.h
+            if is_set("pixfmt"): nm.get_node("PixelFormat").value = self.pixfmt
 
         nm.get_node("AcquisitionMode").value = "Continuous"
 
-        # Build node settings: exposure/gain auto or manual, gamma, fps, packet size
-        settings = [
-            ("AcquisitionFrameRateEnable", True),
-            ("AcquisitionFrameRate", self.fps),
-            ("GevSCPSPacketSize", 9014),
-            # Unique inter-packet delay per camera to avoid collisions on shared switch
-            ("GevSCPD", self.packet_delay_base + self._cam_index * 400),
-            # Cap exposure so it never exceeds the frame period (1/fps) —
-            # otherwise auto-exposure forces the camera to drop FPS
-            ("ExposureTimeLimit", 1_000_000.0 / self.fps if self.fps > 0 else 100_000.0),
-        ]
-        if self.exposure_auto:
-            # Auto exposure: let the camera adjust. exposure_target (ROS-style 0-255
-            # brightness target) is NOT an ExposureTime value — don't write it here.
-            settings.append(("ExposureAuto", "Continuous"))
-        else:
-            settings.append(("ExposureAuto", "Off"))
-            settings.append(("ExposureTime", self.exp))
-        if self.gain_auto:
-            settings.append(("GainAuto", "Continuous"))
-        else:
-            settings.append(("GainAuto", "Off"))
-            settings.append(("Gain", self.gain))
-        if self.gamma != 1.0:
+        # Only write settings for keys explicitly present in config
+        settings = [("GevSCPSPacketSize", rs.get("packet_size", 9014)),
+                    ("GevSCPD", self.packet_delay_base + self._cam_index * 400)]
+        if is_set("fps"):
+            settings += [("AcquisitionFrameRateEnable", True), ("AcquisitionFrameRate", self.fps)]
+        if self.exposure_limit_us > 0:
+            settings.append(("ExposureTimeLimit", self.exposure_limit_us))
+        if is_set("exposure_auto"):
+            settings.append(("ExposureAuto", "Continuous" if self.exposure_auto else "Off"))
+            if not self.exposure_auto and is_set("exposure_us"):
+                settings.append(("ExposureTime", self.exp))
+        elif is_set("exposure_us"):
+            settings += [("ExposureAuto", "Off"), ("ExposureTime", self.exp)]
+        if is_set("gain_auto"):
+            settings.append(("GainAuto", "Continuous" if self.gain_auto else "Off"))
+            if not self.gain_auto and is_set("gain_db"):
+                settings.append(("Gain", self.gain))
+        elif is_set("gain_db"):
+            settings += [("GainAuto", "Off"), ("Gain", self.gain)]
+        if is_set("gamma"):
             settings.append(("Gamma", self.gamma))
-        else:
-            settings.append(("Gamma", 1.0))
 
         for name, val in settings:
             try:
@@ -195,8 +222,12 @@ class ArenaCam:
                 self.ptp_status = "error"
                 print(f"[{self.slot}] PTP enable failed: {e}", flush=True)
 
-        self.w = int(nm.get_node("Width").value)
-        self.h = int(nm.get_node("Height").value)
+        self.w = int(nm.get_node("Width").value) if self.w == 0 else self.w
+        self.h = int(nm.get_node("Height").value) if self.h == 0 else self.h
+        # If use_default, read actual values from camera
+        if self.use_default:
+            self.w = int(nm.get_node("Width").value)
+            self.h = int(nm.get_node("Height").value)
         actual_pixfmt = str(nm.get_node("PixelFormat").value)
         if actual_pixfmt != self.pixfmt:
             print(f"[{self.slot}] WARNING: requested pixfmt={self.pixfmt} but camera reports {actual_pixfmt}", flush=True)
@@ -237,6 +268,7 @@ class ArenaCam:
             data = buf.data
             payload = data.tobytes() if hasattr(data, 'tobytes') else bytes(data)
             ts = getattr(buf, 'timestamp_ns', int(time.time() * 1e9))
+            t_recv = time.time()
             # Correct for trigger-to-capture latency so frames align across cameras
             ts_corrected = int(ts) - int(self.trigger_offset_ms * 1_000_000)
             meta = {
@@ -249,6 +281,7 @@ class ArenaCam:
                 self.pub.send(frame_to_wire(meta, payload), zmq.DONTWAIT)
                 self.captured += 1
                 self.seq += 1
+                self._last_proc_lat_ms = (time.time() - t_recv) * 1000
             except zmq.Again:
                 self.dropped += 1
             self.device.requeue_buffer(buf)
@@ -289,7 +322,7 @@ def main():
         pub = ctx.socket(zmq.PUB)
         pub.bind(f"{args.endpoint_prefix}/{slot['name']}")
         c = ArenaCam(slot["name"], dev_id,
-                     int(slot.get("width", 1440)), int(slot.get("height", 1080)),
+                     int(slot.get("width", 0)), int(slot.get("height", 0)),  # 0 = use camera default
                      float(slot.get("fps", 10.0)), float(slot.get("exposure_us", 80000.0)),
                      float(slot.get("gain_db", 0.0)), slot.get("pixfmt", "BGR8"), pub,
                      binning_h=int(slot.get("binning_h", 1)),
@@ -304,7 +337,10 @@ def main():
                      ptp_timeout=ptp_timeout,
                      packet_delay_base=int(cfg.get("packet_delay_base", 80)),
                      trigger_offset_ms=float(slot.get("trigger_offset_ms", 0.0)),
-                     start_delay_ms=float(slot.get("start_delay_ms", 0.0)))
+                     start_delay_ms=float(slot.get("start_delay_ms", 0.0)),
+                     exposure_limit_us=float(slot.get("exposure_limit_us", 0.0)),
+                     raw_slot=slot,
+                     binning_mode=str(slot.get("binning_mode", "Average")))
         c._cam_index = len(cams)
         try:
             c.start()
@@ -366,20 +402,33 @@ def main():
             time.sleep(5)
             for c in cams:
                 ptp = f" ptp={c.ptp_status}" if c.ptp_enabled else ""
-                diag = ""
+                # Estimate trigger-to-host latency from latest buffer timestamp
+                lat = ""
                 try:
-                    snm = c.device.stream_nodemap if c.device else None
-                    if snm:
-                        resends = snm.get_node("StreamPacketResendRequestCount").value
-                        lost = snm.get_node("StreamLostFrameCount").value
-                        actual_fps = c.device.nodemap.get_node("AcquisitionResultingFrameRate").value
-                        link_speed = c.device.nodemap.get_node("DeviceLinkSpeed").value
-                        pkt_size = snm.get_node("GevSCPSPacketSize").value
-                        link_gbps = link_speed / 1e9
-                        diag = f" resends={resends} lost={lost} fps={actual_fps:.1f} link={link_gbps:.1f}G pkt={pkt_size}"
+                    if hasattr(c, '_last_proc_lat_ms'):
+                        lat = f" proc_lat={c._last_proc_lat_ms:.1f}ms"
                 except Exception:
                     pass
-                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}{ptp}{diag}", flush=True)
+                diag = ""
+                diag = ""
+                try:
+                    nm = c.device.nodemap
+                    for node_name in ["AcquisitionResultingFrameRate", "DeviceLinkSpeed",
+                                       "ExposureTime", "Gain", "GevSCPSPacketSize", "GevSCPD",
+                                       "StreamPacketResendRequestCount", "StreamLostFrameCount"]:
+                        try:
+                            v = nm.get_node(node_name).value
+                            if node_name == "DeviceLinkSpeed":
+                                diag += f" link={v/1e9:.1f}Gbps"
+                            elif node_name == "AcquisitionResultingFrameRate":
+                                diag += f" cam_fps={v:.1f}"
+                            else:
+                                diag += f" {node_name}={v}"
+                        except Exception:
+                            pass
+                except Exception as e:
+                    diag = f" diag_err={e}"
+                print(f"[{c.slot}] cap={c.captured} drop={c.dropped}{ptp}{diag}{lat}", flush=True)
     threading.Thread(target=stats, daemon=True).start()
 
     print("Running. Ctrl+C to stop.", flush=True)

@@ -27,7 +27,8 @@ import zmq
 
 # Add dashboard to path for transport
 sys.path.insert(0, str(Path(__file__).parent.parent / "dashboard"))
-from transport import Frame, FrameMeta, parse_wire  # noqa: E402
+from transport import Frame, FrameMeta, parse_wire, debayer  # noqa: E402
+from calibration import load_for_slot  # noqa: E402
 
 SLOT_NAMES = [
     "front_left", "front_mid", "front_right",
@@ -63,6 +64,15 @@ class CameraLogger:
         self._buffer: list[dict] = []
         self._total_frames = 0
         self._total_bytes = 0
+
+        # Calibration for undistortion (network-ready output)
+        sys.path.insert(0, str(Path(__file__).parent.parent / "dashboard"))
+        from calibration import slot_resolution_from_config
+        tw, th = slot_resolution_from_config(slot)
+        self.calib = load_for_slot(slot, target_w=tw, target_h=th)
+        self.undistort_enabled = self.calib is not None
+        if self.calib:
+            self.calib.precompute_remap()
 
         # Arrow IPC writer — one file per flush
         self._ipc_file = log_dir / f"camera_{slot}.arrow"
@@ -111,20 +121,31 @@ class CameraLogger:
         """Convert frame to JPEG and buffer the event record."""
         w, h = frame.meta.roi[2], frame.meta.roi[3]
         # Decode raw to image
-        if frame.meta.pixfmt == "BayerRG8":
+        if frame.meta.pixfmt.startswith("Bayer"):
             raw = np.frombuffer(frame.data, dtype=np.uint8).reshape(h, w)
-            img = cv2.cvtColor(raw, cv2.COLOR_BAYER_RG2BGR)
+            pattern = frame.meta.pixfmt.replace("Bayer", "").replace("8", "") if frame.meta.pixfmt != "BayerBG8" else "BG"
+            rgb = debayer(raw, pattern)
+            img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         elif frame.meta.pixfmt == "Mono8":
             raw = np.frombuffer(frame.data, dtype=np.uint8).reshape(h, w)
             img = cv2.cvtColor(raw, cv2.COLOR_GRAY2BGR)
         elif frame.meta.pixfmt == "BGR8":
             # Already BGR — cv2.imwrite expects BGR, no conversion needed
             img = np.frombuffer(frame.data, dtype=np.uint8).reshape(h, w, 3)
+        elif frame.meta.pixfmt in ("YUV422_8_UYVY", "YUV422_8"):
+            yuv = np.frombuffer(frame.data, dtype=np.uint8).reshape(h, w, 2)
+            img = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_UYVY)
         elif frame.meta.pixfmt == "RGB8":
             rgb = np.frombuffer(frame.data, dtype=np.uint8).reshape(h, w, 3)
             img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         else:
             img = np.frombuffer(frame.data, dtype=np.uint8).reshape(h, w, 3)
+
+        # Undistort for network-ready output
+        if self.undistort_enabled and self.calib:
+            rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            rgb = self.calib.undistort_fast(rgb)
+            img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
         # Write JPEG
         fname = f"{frame.meta.wallclock_ns}_{frame.meta.seq}.jpg"

@@ -18,6 +18,17 @@ export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-$([ -n "$DISPLAY" ] && echo xcb || ec
 
 sleep 2
 
+# Start ROS2 sensor logger in background if enabled (shares /tmp ZMQ sockets with dashboard)
+if [ "${ROS2_LOGGER:-0}" = "1" ]; then
+    mkdir -p /app/logs
+    LOG_DIR="/app/logs/log_$(date -u +%Y%m%d_%H%M%S)"
+    mkdir -p "$LOG_DIR"
+    echo "Starting ROS2 logger → $LOG_DIR"
+    source /opt/ros/humble/setup.bash 2>/dev/null && FASTRTPS_DEFAULT_PROFILES_FILE=/app/config/fastdds_udp_only.xml python3 /app/logger/ros2_logger.py --config /app/config/ros2.toml --output "$LOG_DIR" &
+    ROS2_PID=$!
+    trap "kill $ACQ_PID $ROS2_PID 2>/dev/null" EXIT
+fi
+
 case "${1:-dashboard}" in
     dashboard)
         exec python3 /app/dashboard/dashboard.py

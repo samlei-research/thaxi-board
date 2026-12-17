@@ -1,0 +1,20 @@
+image_width: 2448
+image_height: 2048
+camera_name: camera_front_side_left
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [2248.99367, 0.0, 1258.72366, 0.0, 2253.88044, 1042.01065, 0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.180891, 0.083551, -0.000664, 0.002427, 0.0]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [2133.75244, 0.0, 1267.40783, 0.0, 0.0, 2171.27246, 1041.71166, 0.0, 0.0, 0.0, 1.0, 0.0]

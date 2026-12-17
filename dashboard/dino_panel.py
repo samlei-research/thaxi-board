@@ -126,7 +126,7 @@ class DINOPanel(QWidget):
             self._fps_window_start = now
             self.fps_label.setText(f"{self._feat_fps:.1f} feat FPS")
 
-        img = frame.as_image_fast(max_w=392, bayer_pattern="RG")  # DINO input size
+        img = frame.as_image_fast(max_w=392, bayer_pattern="BG")  # DINO input size
         self._process_frame(img)
 
     def _process_frame(self, img: np.ndarray):

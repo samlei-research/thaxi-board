@@ -1,4 +1,7 @@
 # Camera slot configuration for thaxi-board acquisition pipeline.
+# Tip: set use_default_device_settings = true and omit width/height to use
+# the camera's factory defaults (like ArenaView "Default" button), then
+# override only what you need (e.g. binning, fps, pixfmt).
 # Maps 6 logical slots to physical camera serials.
 # Set `serial` to the GigE Vision serial number of each camera.
 # Use `arv-tool-0.8 list` or ArenaView to read/set DeviceUserID and serial.
@@ -6,24 +9,23 @@
 nic = "enp129s0f3np3"
 packet_size = 9014
 ring_depth = 8
-packet_delay_base = 80       # GevSCPD base ticks; each camera gets base + index*400
+packet_delay_base = 0       # GevSCPD base ticks; each camera gets base + index*400
 ptp_enabled = true          # IEEE 1588 PTP — camera acts as slave to the vehicle's PTP grandmaster
 ptp_domain = 0              # PTP domain (0-255), must match the vehicle PTP server
-ptp_wait_timeout_s = 10    # seconds to wait for PTP lock before streaming
+ptp_wait_timeout_s = 1    # seconds to wait for PTP lock before streaming
 
 [[slots]]
 name = "front_left"
-serial = "235000941"
-user_id = "FL"
-width = 1224
-height = 928
+serial = "224301010" #"235000941"
+user_id = "Default"
 fps = 10.0
-binning_h = 1
-binning_v = 1
-use_default_device_settings = false
-pixfmt = "BGR8"
-gain_db = 0.0
-exposure_us = 15000.0
+binning_h = 2
+binning_v = 2
+binning_mode = "Average"   # Sum or Average
+use_default_device_settings = true
+pixfmt = "BayerRG8"
+gain_db = 10.0
+exposure_us = 30000.0
 enabled = true
 
 [[slots]]
@@ -32,13 +34,16 @@ serial = "224800727" # thaxi: 224800727, desk: 224300586
 user_id = "FM"
 width = 1224
 height = 928
+#width = 2448
+#height = 1860
 fps = 10.0
 binning_h = 1
 binning_v = 1
+binning_mode = "Average"   # Sum or Average
 use_default_device_settings = false
 pixfmt = "BGR8"
 gain_db = 20.0
-enabled = true
+enabled = false
 
 [[slots]]
 name = "front_right"
@@ -49,11 +54,12 @@ height = 928
 fps = 10.0
 binning_h = 1
 binning_v = 1
+binning_mode = "Average"   # Sum or Average
 use_default_device_settings = false
 pixfmt = "BGR8"
 gain_db = 0.0
 exposure_us = 15000.0
-enabled = true
+enabled = false
 
 [[slots]]
 name = "rear_left"
@@ -64,10 +70,12 @@ height = 928
 fps = 10.0
 binning_h = 1
 binning_v = 1
+binning_mode = "Average"   # Sum or Average
 use_default_device_settings = false
 pixfmt = "BGR8"
 exposure_auto = true
 exposure_target = 187.0
+exposure_limit_us = 0.0   # 0 = no limit; set to 1e6/fps to cap exposure for frame rate
 exposure_us = 80000.0
 gain_auto = true
 gain_target = 1.0
@@ -86,10 +94,12 @@ height = 928
 fps = 10.0
 binning_h = 1
 binning_v = 1
+binning_mode = "Average"   # Sum or Average
 use_default_device_settings = false
 pixfmt = "BGR8"
 exposure_auto = true
 exposure_target = 187.0
+exposure_limit_us = 0.0   # 0 = no limit; set to 1e6/fps to cap exposure for frame rate
 exposure_us = 80000.0
 gain_auto = true
 gain_target = 1.0
@@ -108,10 +118,12 @@ height = 928
 fps = 10.0
 binning_h = 1
 binning_v = 1
+binning_mode = "Average"   # Sum or Average
 use_default_device_settings = false
 pixfmt = "BGR8"
 exposure_auto = true
 exposure_target = 187.0
+exposure_limit_us = 0.0   # 0 = no limit; set to 1e6/fps to cap exposure for frame rate
 exposure_us = 80000.0
 gain_auto = true
 gain_target = 1.0

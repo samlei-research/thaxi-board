@@ -26,6 +26,7 @@ from typing import Optional
 import numpy as np
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import zmq
 
 # ── Optional ROS2 import ──
 try:
@@ -33,6 +34,7 @@ try:
     from rclpy.node import Node
     from sensor_msgs.msg import PointCloud2, PointField
     from nav_msgs.msg import Odometry
+    from rclpy.qos import QoSProfile, QoSReliabilityPolicy, QoSDurabilityPolicy
     ROS2_AVAILABLE = True
 except ImportError:
     ROS2_AVAILABLE = False
@@ -41,7 +43,13 @@ except ImportError:
 
 
 def parse_ros2_config(path: str) -> dict:
-    import tomllib
+    try:
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+    except ImportError:
+        import tomli as tomllib
     with open(path, "rb") as f:
         return tomllib.load(f)
 
@@ -91,11 +99,17 @@ def pointcloud2_to_raw_bytes(msg) -> tuple[bytes, int, list[str]]:
         dtype_list.append((f.name, dt, f.count))
     dt = np.dtype(dtype_list)
     arr = np.frombuffer(msg.data, dtype=dt)
-    # Convert all fields to float32
-    points = np.zeros((arr.shape[0], len(fields)), dtype=np.float32)
-    for i, name in enumerate(fields):
-        points[:, i] = arr[name].astype(np.float32)
-    return points.tobytes(), arr.shape[0], fields
+    n = arr.shape[0]
+    # Convert all fields to float32 (flatten each field — count>1 means packed array)
+    points = np.zeros((n, len(fields)), dtype=np.float32)
+    for i, f in enumerate(msg.fields):
+        col = arr[f.name]
+        if f.count > 1:
+            col = col.reshape(n, f.count).mean(axis=1)  # average packed fields
+        else:
+            col = col.reshape(n)
+        points[:, i] = col.astype(np.float32)
+    return points.tobytes(), n, fields
 
 
 class Ros2Logger(Node if ROS2_AVAILABLE else object):
@@ -122,14 +136,27 @@ class Ros2Logger(Node if ROS2_AVAILABLE else object):
         self._sync_writer: Optional[ipc.RecordBatchStreamWriter] = None
         self._sync_file = log_dir / "sync.arrow"
 
+        # ZeroMQ PUB for dashboard visualization (dashboard subscribes to these)
+        self._zmq_ctx = zmq.Context.instance()
+        self._lidar_pub = self._zmq_ctx.socket(zmq.PUB)
+        self._lidar_pub.setsockopt(zmq.SNDHWM, 2)
+        self._lidar_pub.bind("tcp://127.0.0.1:5556")
+        self._pc_count = 0
+        self._odom_count = 0
+        self._odom_pub = self._zmq_ctx.socket(zmq.PUB)
+        self._odom_pub.setsockopt(zmq.SNDHWM, 10)
+        self._odom_pub.bind("tcp://127.0.0.1:5557")
+
         topics = config.get("topics", {})
 
         # PointCloud
         pc_cfg = topics.get("pointcloud", {})
         self._pc_enabled = pc_cfg.get("enabled", False)
         self._pc_topic = pc_cfg.get("topic", "/lidar/points")
+        # Use SYSTEM_DEFAULT QoS — compatible with both RELIABLE and BEST_EFFORT publishers
+        from rclpy.qos import qos_profile_sensor_data
         if self._pc_enabled:
-            self.create_subscription(PointCloud2, self._pc_topic, self._on_pointcloud, 10)
+            self.create_subscription(PointCloud2, self._pc_topic, self._on_pointcloud, qos_profile_sensor_data)
             self.get_logger().info(f"Subscribed PointCloud2: {self._pc_topic}")
 
         # Odometry → ego_state_se3
@@ -149,7 +176,17 @@ class Ros2Logger(Node if ROS2_AVAILABLE else object):
                 "timestamp_us": ts_us,
                 "data": raw_bytes,
             })
+            self._pc_count += 1
             self._sync_buf.append({"modality": "lidar", "timestamp_us": ts_us})
+            # Publish to dashboard: [4-byte header][JSON meta][raw f32 NxD]
+            meta = {"timestamp_us": ts_us, "num_points": num_points,
+                    "fields": _fields, "frame_id": msg.header.frame_id}
+            import struct as _struct, json as _json
+            hdr = _json.dumps(meta).encode()
+            try:
+                self._lidar_pub.send(_struct.pack("<I", len(hdr)) + hdr + raw_bytes, zmq.DONTWAIT)
+            except zmq.Again:
+                pass
             if len(self._lidar_buf) >= self.batch_size:
                 self._flush_lidar()
             if len(self._sync_buf) >= self.batch_size * 2:
@@ -181,7 +218,17 @@ class Ros2Logger(Node if ROS2_AVAILABLE else object):
                 "pose_se3": [p.x, p.y, p.z, q.w, q.x, q.y, q.z],   # x,y,z, qw,qx,qy,qz
                 "dyn_state": [lin.x, lin.y, lin.z, ang.x, ang.y, ang.z],
             })
+            self._odom_count += 1
             self._sync_buf.append({"modality": "ego", "timestamp_us": ts_us})
+            # Publish to dashboard
+            odom_msg = {"timestamp_us": ts_us,
+                        "x": p.x, "y": p.y, "z": p.z,
+                        "qw": q.w, "qx": q.x, "qy": q.y, "qz": q.z,
+                        "vx": lin.x, "vy": lin.y, "vz": lin.z}
+            try:
+                self._odom_pub.send_json(odom_msg, zmq.DONTWAIT)
+            except zmq.Again:
+                pass
             if len(self._ego_buf) >= self.batch_size:
                 self._flush_ego()
             if len(self._sync_buf) >= self.batch_size * 2:
@@ -212,6 +259,8 @@ class Ros2Logger(Node if ROS2_AVAILABLE else object):
         self._sync_buf.clear()
 
     def finalize(self):
+        self._lidar_pub.close(0)
+        self._odom_pub.close(0)
         self._flush_lidar()
         self._flush_ego()
         self._flush_sync()
@@ -261,7 +310,8 @@ def main():
     print(f"ROS2 logger (123D) running → {log_dir}")
     try:
         while True:
-            time.sleep(1)
+            time.sleep(5)
+            print(f"ROS2 rx: {node._pc_count} pointclouds, {node._odom_count} odom msgs", flush=True)
     except KeyboardInterrupt:
         pass
     finally:

@@ -35,8 +35,21 @@ RUN pip3 install --no-cache-dir \
     pyarrow \
     py123d \
     timm \
+    tomli \
     && pip3 install --no-cache-dir \
     torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+# ── ROS2 Humble (for ros2_logger — LiDAR/odometry) ──
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl gnupg lsb-release \
+    && curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(lsb_release -cs) main" > /etc/apt/sources.list.d/ros2.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    ros-humble-ros-base \
+    ros-humble-sensor-msgs \
+    ros-humble-nav-msgs \
+    python3-rosdep \
+    && rm -rf /var/lib/apt/lists/*
 
 # ── Arena SDK runtime deps + linuxptp (separate layer to preserve pip cache) ──
 RUN apt-get update && apt-get install -y --no-install-recommends \

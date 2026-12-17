@@ -7,10 +7,11 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from transport import Frame, FrameSubscriber
+from calibration import load_for_slot, slot_resolution_from_config
 
 SLOT_NAMES = [
     "front_left", "front_mid", "front_right",
@@ -36,8 +37,13 @@ class CameraPanel(QFrame):
         self._fps_window_start = time.time()
         self._last_frame_time: float = 0.0
         self._sub: Optional[FrameSubscriber] = None
-        self.bayer_pattern: str = "RG"  # RG, BG, GB, GR — change if colors look wrong
+        self.bayer_pattern: str = "BG"  # BG is standard; RG, GB, GR if colors look wrong
         self.ptp_status: str = ""  # updated from control API stats
+        tw, th = slot_resolution_from_config(slot)
+        self.calib = load_for_slot(slot, target_w=tw, target_h=th)
+        self.undistort_enabled = self.calib is not None
+        if self.calib:
+            self.calib.precompute_remap()
 
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setMinimumSize(320, 240)
@@ -49,9 +55,11 @@ class CameraPanel(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
 
-        # Image display
+        # Image display — expands to fill available space, aspect ratio preserved by pixmap
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_label.setScaledContents(False)
+        self.image_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.image_label.setStyleSheet("background-color: #ffffff; border: 4px solid #111111; border-radius: 0px;")
         self.image_label.setText("OFFLINE")
         self.image_label.setStyleSheet(
@@ -125,6 +133,8 @@ class CameraPanel(QFrame):
 
         # Convert to QPixmap — use fast downscaled debayer to avoid lag
         img = frame.as_image_fast(max_w=0, bayer_pattern=self.bayer_pattern)  # max_w=0 = full res for BGR8
+        if self.undistort_enabled and self.calib:
+            img = self.calib.undistort_fast(img)
         self._display_image(img)
 
         ptp_txt = f" PTP:{self.ptp_status}" if self.ptp_status else ""
@@ -134,8 +144,13 @@ class CameraPanel(QFrame):
         )
 
     def _display_image(self, img: np.ndarray):
-        """Scale image to fit panel and display."""
+        """Scale image to fit panel, preserving aspect ratio. Resizes panel to match image AR."""
         h, w = img.shape[:2]
+        import cv2
+        # Resize the panel to match the image aspect ratio (within grid cell constraints)
+        # Fixed minimum size — grid stays uniform
+        self.setMinimumSize(320, 240)
+
         # Downscale for display if large
         max_w = self.image_label.width()
         max_h = self.image_label.height()
@@ -144,8 +159,9 @@ class CameraPanel(QFrame):
         scale = min(max_w / w, max_h / h)
         if scale < 1.0:
             new_w, new_h = int(w * scale), int(h * scale)
-            import cv2
             img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+        # Keep aspect ratio in the pixmap
+        self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         if img.dtype != np.uint8:
             img = (img * 255).astype(np.uint8) if img.max() <= 1.0 else img.astype(np.uint8)
@@ -157,6 +173,9 @@ class CameraPanel(QFrame):
             img.strides[0], QImage.Format.Format_RGB888,
         ).copy()
         pix = QPixmap.fromImage(qimg)
+        label_w = max(self.image_label.width(), 100)
+        label_h = max(self.image_label.height(), 100)
+        pix = pix.scaled(label_w, label_h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         self.image_label.setPixmap(pix)
 
     def set_ptp_status(self, status: str):
